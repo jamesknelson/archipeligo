@@ -86,6 +86,10 @@
     send: ['Send link', 'リンクを送る'], copy: ['Copy link', 'リンクをコピー'], copied: ['Copied', 'コピーしました'],
     waiting: ['Waiting for {name}', '{name}の番を待っています'],
     linkText: ['archipeligo: your turn, {name}', 'archipeligo：{name}の番です'], linkOver: ['archipeligo: see how it ended', 'archipeligo：決着がつきました'],
+    // previews in chat apps
+    pageTurn: ['Player {n}\u2019s turn ({color})', 'プレイヤー{n}（{color}）の番です'],
+    pageTurnNote: ['Open to see what happened and take your turn.', '開くと、これまでの動きを見てから自分の番を始められます。'],
+    pageOver: ['The game is over', '決着がつきました'], pageOverNote: ['Open to see how it ended.', '開くと、最後の動きを見られます。'],
     watch: ['Watch what happened', 'これまでの動きを見る'], toTurn: ['Skip to my turn', 'すぐに自分の番へ'],
     playing: ['{name} played', '{name}の動き'], skip: ['Skip', 'スキップ'],
     theirTurn: ['This is {name}\u2019s turn', '{name}の番です'], otherNote: ['On this device you play {name}.', 'この端末では{name}を操作しています。'],

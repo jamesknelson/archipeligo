@@ -172,6 +172,9 @@
     /** Later turns of the same game have higher numbers. */
     seq: (st) => st.round * st.players.length + st.cur + (st.winner >= 0 ? 0.5 : 0),
 
+    /** The folder in turn/ whose preview says whose turn it is: see tools/turn-pages.js. */
+    page: ({ over, n, color, lang }) => (over ? 'over' : n + '-' + A.WORDS['color' + color][0].toLowerCase()) + '-' + lang,
+
     /** Drop everything player p has already seen: start from their last "end turn". */
     trim(base, log, p) {
       const st = copy(base);

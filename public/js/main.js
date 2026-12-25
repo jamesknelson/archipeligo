@@ -376,7 +376,14 @@
   const copyOf = (o) => JSON.parse(JSON.stringify(o));
   const calledIn = (p) => p.name || T('color' + p.color);
   const setHash = (code) => { if (canLink) try { history.replaceState(null, '', code ? '#' + code : location.pathname + location.search); } catch { /* not allowed here */ } };
-  const address = () => location.href.split(/[?#]/)[0] + '#' + S.link.code;
+  /** Who the link is for: the next player, or at the end somebody who has not seen it. */
+  const receiver = () => { const st = S.st; return (st.winner >= 0 && st.players.find((p, i) => p.kind === 'human' && i !== S.link.me)) || st.players[st.cur]; };
+  /** The link to share. It goes by way of a page whose preview says whose turn it is. */
+  function address() {
+    const st = S.st, home = location.href.split(/[?#]/)[0], code = '#' + S.link.code;
+    if (!/^http/.test(home)) return home + code;   // opened as a file: folders have no pages there
+    return new URL('turn/' + A.link.page({ over: st.winner >= 0, n: st.cur + 1, color: st.players[st.cur].color, lang: receiver().lang }) + '/', home).href + code;
+  }
 
   function newLink(st) {
     const L = { id: A.link.newId(), me: st.players.findIndex((p) => p.kind === 'human'), base: copyOf(st), log: [], from: 0, seq: A.link.seq(st), sent: false };
@@ -500,8 +507,8 @@
 
   /** The message goes to somebody else, so it is written in their language. */
   function linkMessage() {
-    const st = S.st, mine = A.lang, to = st.winner >= 0 ? st.players.find((p, i) => p.kind === 'human' && i !== S.link.me) : st.players[st.cur];
-    A.lang = to ? to.lang : mine;
+    const st = S.st, mine = A.lang;
+    A.lang = receiver().lang;
     const text = st.winner >= 0 ? T('linkOver') : T('linkText', { name: plainName(st.cur) });
     A.lang = mine;
     return text;
