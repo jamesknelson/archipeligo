@@ -4,3 +4,9 @@
 !.dev.vars.example
 .env*
 !.env.example
+
+# cf build output
+.cloudflare
+
+node_modules
+.DS_Store

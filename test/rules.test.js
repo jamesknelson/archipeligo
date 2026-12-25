@@ -1,6 +1,7 @@
 // node --test test/*.test.js
-const test = require('node:test'), assert = require('node:assert');
-const A = require('./load.js');
+import test from 'node:test';
+import assert from 'node:assert';
+import A from './load.js';
 const make = (seed = 5, n = 2, R = 4) => A.newGame({ seed, R, players: Array.from({ length: n }, () => ({ kind: 'ai', level: 2 })) });
 const rich = (st) => { st.players.forEach((p) => (p.res = [90, 90, 90, 90])); return st; };
 const port = (st, p) => A.ports(st, p)[0];

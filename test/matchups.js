@@ -1,6 +1,6 @@
 // Equal-cost duels: how much of the attacker's price is destroyed vs lost,
 // trading blows until one side is gone, averaged over who shoots first.
-const A = require('./load.js');
+import A from './load.js';
 const price = (t) => A.SHIPS[t].cost.reduce((n, c, i) => n + c * [0.8, 1, 1, 2.5][i], 0);
 function duel(a, b) {
   let net = 0;

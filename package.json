@@ -1,0 +1,15 @@
+{
+  "name": "archipeligo",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A turn-based naval strategy game among the ruins of a drowned world",
+  "scripts": {
+    "start": "python3 -m http.server 8000 --directory public",
+    "test": "node --test test/*.test.js",
+    "simulate": "node test/simulate.js",
+    "matchups": "node test/matchups.js",
+    "deploy:check": "cf deploy ./public --dry-run",
+    "deploy": "npm test && cf deploy ./public"
+  }
+}

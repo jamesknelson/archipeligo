@@ -1,13 +1,14 @@
 // Plays AI-only games and prints balance numbers, spread over several workers.
 //   node test/simulate.js [games per scenario] [size] [players]
-const { Worker, isMainThread, parentPort } = require('worker_threads');
-const os = require('os');
+import { Worker, isMainThread, parentPort } from 'node:worker_threads';
+import os from 'node:os';
+import A from './load.js';
 const SCENARIOS = [['small', 2], ['small', 3], ['small', 4], ['medium', 3], ['medium', 4], ['large', 4], ['huge', 4]]
   .filter(([size, n]) => (!process.argv[3] || size === process.argv[3]) && (!process.argv[4] || n === +process.argv[4]));
 const LIMIT = 100;
 
 function play([size, n], g) {
-  const A = require('./load.js'), rnd = A.rng(1000 + g), built = {};
+  const rnd = A.rng(1000 + g), built = {};
   const st = A.newGame({ seed: 77 + g * 13, R: A.SIZES[size], players: Array.from({ length: n }, () => ({ kind: 'ai', level: 2 })) });
   const mem = A.ai.memory(), r = { built, slow: 0, hungry: 0, turns: 0, out: 0 };
   while (st.winner < 0 && st.round < LIMIT) {
@@ -34,7 +35,7 @@ else {
   const games = +process.argv[2] || 12, todo = [], done = SCENARIOS.map(() => []);
   SCENARIOS.forEach((_, s) => { for (let g = 0; g < games; g++) todo.push({ s, g }); });
   for (let i = 0; i < Math.max(1, Math.floor(os.cpus().length / 2)); i++) {
-    const w = new Worker(__filename);
+    const w = new Worker(new URL(import.meta.url));
     let job;
     const next = () => { job = todo.pop(); if (job) w.postMessage({ scenario: SCENARIOS[job.s], g: job.g }); else w.terminate(); };
     w.on('message', (r) => { done[job.s].push(r); next(); });

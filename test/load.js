@@ -1,5 +1,6 @@
 // Loads the browser scripts into Node.
-const fs = require('fs'), path = require('path'), vm = require('vm');
+import fs from 'node:fs';
+import vm from 'node:vm';
 for (const f of ['board', 'rules', 'ai'])
-  vm.runInThisContext(fs.readFileSync(path.join(__dirname, '../js', f + '.js'), 'utf8'), { filename: f + '.js' });
-module.exports = globalThis.Archi;
+  vm.runInThisContext(fs.readFileSync(new URL(`../public/js/${f}.js`, import.meta.url), 'utf8'), { filename: f + '.js' });
+export default globalThis.Archi;
