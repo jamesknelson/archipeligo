@@ -19,13 +19,23 @@ To play on a phone, serve the folder and open it over your Wi-Fi:
 | `public/js/board.js` | Hex geometry, islands, mountains, resources, the land/water rule for edges |
 | `public/js/rules.js` | Every cost and stat, and all game actions. No drawing |
 | `public/js/ai.js` | Computer player |
+| `public/js/link.js` | Packs a game into a link and back |
 | `public/js/i18n.js` | All text, as `[English, Japanese]` pairs |
 | `public/js/art.js` | Ships, structures, icons |
 | `public/js/render.js` | Map, camera, animation |
 | `public/js/audio.js` | Synthesised music and effects |
 | `public/js/main.js` | Setup, input, panels, dialogs |
+| `public/icons/`, `favicon.ico`, `manifest.webmanifest` | Home screen and tab icons, and the picture shown when a link is shared |
 
 To rebalance the game, edit the tables at the top of `public/js/rules.js`; the help screen and unit panels read from them.
+
+## Playing by link
+
+There is no server. A link carries the game as it stood when the next player last played, plus every action since, so their screen can replay what they missed. It all sits after the `#`, which browsers never send to the host.
+
+- Only the seed of the map is sent, so the map generator must give the same result in every browser. A test guards this.
+- After a change to costs or stats, games in progress carry on; moves that are no longer legal are left out of the replay.
+- After a change to the map generator, or to the layout in `link.js` (raise `FORMAT` when you do that), old links stop opening.
 
 ## Check it
 

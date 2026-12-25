@@ -40,14 +40,14 @@
   A.TRADE = 3;                                    // give this many of one good for one of another
   A.TRADABLE = [0, 1, 2];                         // uranium is not for sale
 
-  A.G = (st) => A.board(st.seed, st.R, st.players.length);
+  A.G = (st) => A.board(st.seed, st.R, st.players.length, st.v < 3);
   A.isShip = (u) => u.e !== undefined;
   A.spec = (u) => (A.isShip(u) ? A.SHIPS : A.STRUCTS)[u.type];
   A.maxHp = (u) => (u.deep ? A.UPGRADE.hp : A.spec(u).hp);
 
   A.newGame = function ({ seed, R, players }) {
     const st = {
-      v: 2, seed, R, cur: 0, round: 1, nextId: 1, winner: -1,
+      v: 3, seed, R, cur: 0, round: 1, nextId: 1, winner: -1,
       ships: [], structs: [],
       players: players.map((p, i) => ({
         name: p.name || '', kind: p.kind, level: p.level ?? 1, lang: p.lang || 'en',

@@ -11,7 +11,9 @@
   const newSeed = () => Math.floor(Math.random() * 1e9);
 
   // mode.k: none | ship (one of mine) | info (someone else's) | tile | build | launch
-  const S = { st: null, mode: { k: 'none' }, busy: false, token: 0, undo: [], viewer: 0, dialog: null, playing: false };
+  const S = { st: null, mode: { k: 'none' }, busy: false, token: 0, undo: [], viewer: 0, dialog: null, playing: false,
+    link: null,      // a game passed by link: see "games by link"
+    replay: null };  // { final, skip } while showing what happened in one
   const opts = Object.assign({ music: true, sfx: true, fast: false, lang: null }, store.get('opts'));
   if (opts.lang !== 'ja' && opts.lang !== 'en') opts.lang = /^ja/i.test(navigator.language || '') ? 'ja' : 'en';
   const saveOpts = () => store.set('opts', opts);
@@ -66,6 +68,7 @@
       S.st.players[S.viewer].lang = lang;
       // Undo must not bring the old language back.
       S.undo = S.undo.map((j) => { const o = JSON.parse(j); o.players[S.viewer].lang = lang; return JSON.stringify(o); });
+      if (S.replay) S.replay.final.players[S.viewer].lang = lang;
       save();
     } else {
       // Seats that still match the old interface language follow along.
@@ -101,6 +104,9 @@
   cfg.seed = newSeed();
   const active = () => cfg.seats.map((s, i) => ({ ...s, color: i })).filter((s) => s.kind !== 'off');
   const LOGO = [...'archipeligo'];
+  // Inside someone else's page (such as a claude.ai artifact) there is no address to pass on.
+  const canLink = self === top;
+  const byLink = () => canLink && !!cfg.remote && active().filter((s) => s.kind === 'human').length > 1;
 
   function preview() {
     // Show the actual map you are about to play on behind the setup panel.
@@ -119,6 +125,7 @@
     $('setup').innerHTML = `
       <h1 class="logo" aria-label="archipeligo">${LOGO.map((l, i) => `<span aria-hidden="true" style="color:${i % 4 === 2 ? '#dc5532' : '#ddd3b8'};transform:translateY(${[0, 2, -1, 1][i % 4]}px) rotate(${[-2, 1, 0, 2, -1][i % 5]}deg)">${l}</span>`).join('')}</h1>
       <p class="tag">${T('tagline')}</p>
+      ${gameList()}
       <div class="row"><span class="lab">${T('mapSize')}</span>${seg('size', A.SIZES)}</div>
       <div class="seats">${cfg.seats.map((s, i) => `<div class="seat ${s.kind}">
         <img src="${A.thumb('emblem', 0, i)}" alt="${T('color' + i)}">
@@ -126,9 +133,11 @@
         ${s.kind === 'human' ? `<input data-seat="${i}" data-key="name" id="name${i}" maxlength="14" autocomplete="off" aria-label="${T('name')}" placeholder="${T('color' + i)}" value="${esc(s.name)}">${pick(i, 'lang', [['en', 'English'], ['ja', '日本語']], 'language')}` : ''}
         ${s.kind === 'ai' ? pick(i, 'level', [0, 1, 2].map((n) => [n, T('level' + n)]), 'level', 'wide') : ''}
       </div>`).join('')}</div>
+      ${canLink ? `<div class="row"><span class="lab">${T('taking')}</span><div class="seg">${[['', 'oneDevice'], ['1', 'byLink']].map(([v, k]) => `<button data-remote="${v}" class="${byLink() === !!v ? 'on' : ''}" aria-pressed="${byLink() === !!v}">${T(k)}</button>`).join('')}</div></div>` : ''}
+      ${byLink() ? `<p class="note">${T('linkNote', { name: esc(calledIn(active().find((s) => s.kind === 'human'))) })}</p>` : ''}
       <div class="acts">
         <button class="btn go main" data-do="start">${T('start')}</button>
-        ${save && save.v === 2 ? `<button class="btn on" data-do="resume" style="grid-column:1/-1">${T('resume')}</button>` : ''}
+        ${save && (save.v === 2 || save.v === 3) ? `<button class="btn on" data-do="resume" style="grid-column:1/-1">${T('resume')}</button>` : ''}
         <button class="btn" data-do="shuffle">${T('shuffle')}</button>
         <button class="btn" data-do="help">${T('howto')}</button>
       </div>`;
@@ -140,12 +149,21 @@
     if (!b) return;
     A.audio.sfx('tap');
     const d = b.dataset;
-    if (d.size) {
+    if (d.game) openRecord(links()[d.game]);
+    else if (d.drop) {
+      // The first tap only asks.
+      if (S.drop === d.drop) dropLink(d.drop); else S.drop = d.drop;
+      drawSetup();
+    } else if (d.remote !== undefined) {
+      cfg.remote = !!d.remote;
+      if (cfg.remote && !byLink()) { cfg.seats[cfg.seats[0].kind === 'human' ? 1 : 0].kind = 'human'; preview(); }
+      keepCfg(); drawSetup();
+    } else if (d.size) {
       cfg.size = d.size;
       keepCfg(); drawSetup(); preview();
     } else if (d.do === 'shuffle') { cfg.seed = newSeed(); preview(); }
     else if (d.do === 'help') help();
-    else if (d.do === 'start') { keepCfg(); begin(A.newGame({ seed: cfg.seed, R: A.SIZES[cfg.size], players: active() })); }
+    else if (d.do === 'start') { keepCfg(); const st = A.newGame({ seed: cfg.seed, R: A.SIZES[cfg.size], players: active() }); begin(st, byLink() ? newLink(st) : null); }
     else if (d.do === 'resume') begin(store.get('save'));
   });
   $('setup').addEventListener('input', (ev) => {
@@ -155,13 +173,16 @@
     keepCfg();
     if (key === 'kind') { drawSetup(); preview(); }
   });
-  const keepCfg = () => store.set('cfg', { size: cfg.size, seats: cfg.seats });
+  const keepCfg = () => store.set('cfg', { size: cfg.size, seats: cfg.seats, remote: cfg.remote });
 
   /* ---------- game flow ---------- */
 
   const humans = () => S.st.players.filter((p) => p.kind === 'human' && p.alive).length;
-  const isHuman = () => S.st.players[S.st.cur].kind === 'human';
-  const turnOpen = () => S.playing && !S.busy && S.st.winner < 0 && isHuman();
+  const isAI = () => S.st.players[S.st.cur].kind === 'ai';
+  /** Played by a person holding this device? */
+  const isHere = (p) => S.st.players[p].kind === 'human' && (!S.link || S.link.me === p);
+  const isMine = () => isHere(S.st.cur);
+  const turnOpen = () => S.playing && !S.busy && S.st.winner < 0 && isMine();
   const myTurn = () => turnOpen() && !S.dialog;
 
   function view(p) {
@@ -170,32 +191,49 @@
     if (lang !== A.lang) setLang(lang);
   }
 
-  async function begin(st) {
-    const tok = ++S.token;
-    S.st = st; S.playing = true; S.undo = []; S.ai = A.ai.memory(); S.mode = { k: 'none' }; S.busy = true;
+  /** Put a game on the screen. Nothing can be played until S.busy is cleared. */
+  function enter(st, link) {
+    S.token++;
+    shut();
+    S.st = st; S.link = link; S.replay = null; S.playing = true; S.undo = []; S.ai = A.ai.memory(); S.mode = { k: 'none' }; S.busy = true;
     $('setup').hidden = $('langTitle').hidden = true; $('hud').hidden = false;
     R.speed = opts.fast ? 2.6 : 1;
     R.load(st);
-    const firstHuman = st.players.findIndex((p) => p.kind === 'human' && p.alive);
-    view(isHuman() ? st.cur : Math.max(0, firstHuman));
+    view(link ? link.me : isMine() ? st.cur : Math.max(0, st.players.findIndex((p) => p.kind === 'human' && p.alive)));
     refresh();
     layout();
     R.fit(false);
     R.home(S.viewer);
+    return S.token;
+  }
+
+  async function begin(st, link = null) {
+    const tok = enter(st, link);
     save();
-    if (isHuman()) await greet(st.cur);
+    if (link) setHash(link.code);
+    if (isMine() && st.winner < 0) await greet(st.cur);
     if (tok !== S.token) return;
     S.busy = false;
     refresh();
-    if (!isHuman()) runAI();
+    if (st.winner >= 0) victory(st.winner); else goOn();
   }
 
-  function save() { if (S.st.winner >= 0) store.del('save'); else store.set('save', S.st); }
+  /** The turn may have moved on: see who has to do something now. */
+  function goOn() {
+    const L = S.link;
+    if (S.st.winner >= 0) return;
+    if (isAI()) runAI();
+    else if (L && !isMine()) { const again = L.sent; if (!again) stamp(true); passDialog(again); }
+    // Back to us without anyone else on the way, because they are all out.
+    else if (L && L.log.length > L.from && L.log.at(-1).t === 'end') stamp(false);
+  }
+
+  function save() { if (S.link) keepLink(); else if (S.st.winner >= 0) store.del('save'); else store.set('save', S.st); }
 
   /** On a shared device, wait for the next person before going on. */
   function greet(p) {
     view(p);
-    if (humans() < 2) { A.audio.sfx('turn'); if (S.st.round <= 1) return Promise.resolve(); toast(T('yourTurn', { name: plainName(p) }), 1500); return Promise.resolve(); }
+    if (humans() < 2 || S.link) { A.audio.sfx('turn'); if (S.st.round <= 1) return Promise.resolve(); toast(T('yourTurn', { name: plainName(p) }), 1500); return Promise.resolve(); }
     return new Promise((ok) => {
       A.audio.sfx('turn');
       open((c) => {
@@ -213,7 +251,7 @@
       if (e.t === 'turn') {
         S.mode = { k: 'none' }; S.undo = [];
         const over = evs[i + 1] && evs[i + 1].t === 'win';
-        if (S.st.players[e.p].kind === 'human' && !over) {
+        if (isHere(e.p) && !over) {
           refresh();
           await greet(e.p);
           if (tok !== S.token) return;
@@ -247,9 +285,15 @@
     }
   }
 
+  /** Keep what was just done, by a person or the computer. */
+  function record(action) {
+    if (S.link) S.link.log.push(action);
+    if (S.link && S.st.winner >= 0) stamp(true); else save();
+  }
+
   /** Carry out one action for the human whose turn it is. */
   async function act(action) {
-    if (S.busy || !isHuman()) return;
+    if (S.busy || !isMine()) return;
     const tok = S.token, before = JSON.stringify(S.st);
     let evs;
     try { evs = A.apply(S.st, action); } catch (e) { console.error(e); A.audio.sfx('no'); return; }
@@ -257,30 +301,31 @@
     if (action.t === 'end') { S.undo = []; S.mode = { k: 'none' }; }
     // Whatever was aimed at may have just been destroyed.
     if (S.mode.k === 'ship') S.mode = { k: 'ship', id: S.mode.id };
-    save();
+    record(action);
     S.busy = true;
     await show(evs, tok);
     if (tok !== S.token) return;
     S.busy = false;
     settle();
-    if (S.st.winner < 0 && !isHuman()) runAI();
+    goOn();
   }
 
   async function runAI() {
     const tok = S.token;
     S.busy = true;
     refresh();
-    while (tok === S.token && S.st.winner < 0 && !isHuman()) {
+    while (tok === S.token && S.st.winner < 0 && isAI()) {
       await new Promise((ok) => setTimeout(ok, opts.fast ? 40 : 260));
       if (tok !== S.token) return;
       const action = A.ai.next(S.st, S.ai);
       const evs = A.apply(S.st, action);
-      save();
+      record(action);
       await show(evs, tok);
     }
     if (tok !== S.token) return;
     S.busy = false;
     refresh();
+    goOn();
   }
 
   /** After an action, let go of a ship that has nothing left to do. */
@@ -296,6 +341,7 @@
   function undo() {
     if (!myTurn() || !S.undo.length) return;
     S.st = JSON.parse(S.undo.pop());
+    if (S.link) S.link.log.pop();
     if (S.mode.k === 'ship' && !S.st.ships.some((s) => s.id === S.mode.id)) S.mode = { k: 'none' };
     if (S.mode.k === 'ship') S.mode = { k: 'ship', id: S.mode.id };
     if (S.mode.k === 'info') S.mode = { k: 'none' };
@@ -305,12 +351,195 @@
   }
 
   function quit() {
-    S.token++; S.playing = false; S.busy = false; S.mode = { k: 'none' };
+    // A finished game stays on the list only while its result is still to be sent.
+    if (S.link && S.st.winner >= 0 && (!S.link.sent || S.link.shared)) dropLink(S.link.id);
+    S.token++; S.playing = false; S.busy = false; S.mode = { k: 'none' }; S.link = S.replay = null;
+    setHash('');
     shut();
     $('hud').hidden = true; $('setup').hidden = $('langTitle').hidden = false; $('toasts').textContent = '';
     cfg.seed = newSeed();
     setLang(opts.lang);
     preview();
+  }
+
+  /* ---------- games by link ----------
+   * S.link = { id, me, base, log, from, code, seq, sent, shared }
+   *   me        the seat played on this device
+   *   base, log the game when the next player last saw it, and every action since
+   *   from      where in the log the actions played on this device begin
+   *   code      the link we were given, or once sent is true, the one to pass on
+   * The same facts are kept on the device per game, so a reload loses nothing
+   * and an old link is noticed. The address bar always holds the current link.
+   */
+
+  const links = () => store.get('links') || {};
+  const copyOf = (o) => JSON.parse(JSON.stringify(o));
+  const calledIn = (p) => p.name || T('color' + p.color);
+  const setHash = (code) => { if (canLink) try { history.replaceState(null, '', code ? '#' + code : location.pathname + location.search); } catch { /* not allowed here */ } };
+  const address = () => location.href.split(/[?#]/)[0] + '#' + S.link.code;
+
+  function newLink(st) {
+    const L = { id: A.link.newId(), me: st.players.findIndex((p) => p.kind === 'human'), base: copyOf(st), log: [], from: 0, seq: A.link.seq(st), sent: false };
+    L.code = A.link.pack(L, st);
+    return L;
+  }
+
+  /** Make a new link for where the game stands now. */
+  function stamp(sent) {
+    const L = S.link, st = S.st;
+    if (st.winner < 0) Object.assign(L, A.link.trim(L.base, L.log, st.cur));
+    Object.assign(L, { from: L.log.length, code: A.link.pack(L, st), seq: A.link.seq(st), sent, shared: false });
+    save();
+    setHash(L.code);
+  }
+
+  function keepLink() {
+    const L = S.link, st = S.replay ? S.replay.final : S.st, all = links(), tag = ({ name, color }) => ({ name, color });
+    all[L.id] = {
+      code: L.code, seq: L.seq, me: L.me, sent: L.sent, shared: !!L.shared, mine: L.log.slice(L.from), lang: st.players[L.me].lang, at: Date.now(),
+      round: st.round, over: st.winner >= 0, turn: tag(st.players[st.cur]), who: st.players.filter((p) => p.kind === 'human').map(tag),
+    };
+    const old = Object.keys(all).sort((a, b) => all[b].at - all[a].at).slice(12);
+    old.forEach((id) => delete all[id]);
+    store.set('links', all);
+  }
+  function dropLink(id) { const all = links(); delete all[id]; store.set('links', all); }
+
+  function gameList() {
+    const all = links(), ids = Object.keys(all).sort((a, b) => all[b].at - all[a].at);
+    if (!canLink || !ids.length) return '';
+    return `<div class="games"><span class="lab">${T('myLinks')}</span>${ids.map((id) => {
+      const g = all[id], state = g.over ? T('overTitle') : g.sent ? T('waiting', { name: esc(calledIn(g.turn)) }) : T('yours');
+      return `<div class="game"><button class="btn ${g.sent ? '' : 'on'}" data-game="${id}"><img src="${A.thumb('emblem', 0, g.turn.color)}" alt=""><span><b>${g.who.map((p) => esc(calledIn(p))).join(T('listSep'))}</b><small>${T('round', { n: g.round })} · ${state}</small></span></button>
+        <button class="btn drop" data-drop="${id}" ${S.drop === id ? '' : `aria-label="${T('remove')}"`}>${S.drop === id ? T('sure') : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>'}</button></div>`;
+    }).join('')}</div>`;
+  }
+
+  /** The page was opened with a link, or a link was opened while it was up. */
+  function openLink(code) {
+    if (S.playing) quit();
+    let g;
+    try { g = A.link.unpack(code); } catch (e) {
+      if (!e.why) console.error(e);
+      return notice('badLink', T(e.why === 'version' ? 'verNote' : 'badNote'));
+    }
+    const rec = links()[g.id], seq = A.link.seq(g.final);
+    if (!rec || rec.seq < seq) arrive(code, g, rec);
+    else if (rec.seq === seq) openRecord(rec);
+    else { notice('oldLink', T('oldNote', { n: rec.round }), 'latest'); S.act = () => openRecord(rec); }
+  }
+
+  function notice(title, text, more) {
+    setHash('');
+    open((c) => {
+      c.className = 'mid';
+      c.innerHTML = `<h2>${T(title)}</h2><p>${text}</p><div class="stack">${more ? `<button class="btn go" data-do="more">${T(more)}</button>` : ''}<button class="btn ${more ? '' : 'go'}" data-do="close">${T('close')}</button></div>`;
+    });
+  }
+
+  /** Carry on with a game this device already knows. */
+  function openRecord(rec) {
+    let g;
+    try { g = A.link.unpack(rec.code); } catch (e) { return notice('badLink', T(e.why === 'version' ? 'verNote' : 'badNote')); }
+    const st = g.final, log = [...g.log];
+    for (const a of rec.mine) { try { A.apply(st, a); log.push(a); } catch (e) { console.error(e); break; } }
+    st.players[rec.me].lang = rec.lang;
+    begin(st, { id: g.id, me: rec.me, base: g.base, log, from: g.log.length, code: rec.code, seq: rec.seq, sent: rec.sent, shared: rec.shared });
+  }
+
+  /** A turn we have not seen yet: say whose it is, then show what happened. */
+  function arrive(code, g, rec) {
+    const st = g.final, over = st.winner >= 0, cur = st.cur, known = rec ? rec.me : -1;
+    const others = !over && known >= 0 && known !== cur;   // somebody else's turn, such as in a group chat
+    const loser = st.players.findIndex((p, i) => p.kind === 'human' && i !== st.winner);
+    const me = !over ? cur : known >= 0 ? known : Math.max(loser, 0);
+    if (rec) for (const o of [g.base, st]) o.players[known].lang = rec.lang;
+    enter(copyOf(g.base), { id: g.id, me, base: g.base, log: g.log, from: g.log.length, code, seq: A.link.seq(st), sent: false });
+    S.replay = { final: st, skip: false };
+    if (others) view(known);
+    refresh();
+    open((c) => {
+      const who = over ? me : cur, n = { name: name(who) }, btn = (what, word, go) => `<button class="btn ${go ? 'go' : ''}" data-do="${what}">${T(word, n)}</button>`;
+      c.className = 'mid';
+      c.innerHTML = `<img class="big" src="${A.thumb('emblem', 0, st.players[who].color, 104)}" alt=""><h2>${T(over ? 'overTitle' : others ? 'theirTurn' : 'yourTurn', n)}</h2>
+        <p>${T('round', { n: st.round })}${over ? '' : ' · ' + T('portCount', { n: A.ports(st, who).length })}</p>
+        ${others ? `<p>${T('otherNote', { name: name(known) })}</p>` : ''}${g.changed ? `<p class="fuss">${T('changed')}</p>` : ''}
+        <div class="stack">${others ? btn('look', 'justWatch', true) + btn('watch', 'playAs') : !g.log.length ? btn('skip', 'ready', true) : btn('watch', 'watch', true) + (over ? '' : btn('skip', 'toTurn'))}</div>`;
+    }, { locked: true });
+    S.act = (d) => {
+      if (d.do === 'look') { S.link.me = known; S.link.sent = true; }
+      view(S.link.me);
+      S.replay.skip = d.do === 'skip';
+      shut();
+      replay();
+    };
+  }
+
+  async function replay() {
+    const tok = S.token;
+    if (!opts.fast) R.speed = 1.4;
+    for (const action of S.link.log) {
+      if (S.replay.skip) break;
+      await new Promise((ok) => setTimeout(ok, 120));
+      if (tok !== S.token) return;
+      if (S.replay.skip) break;
+      await show(A.apply(S.st, action), tok);
+      if (tok !== S.token) return;
+    }
+    const { final, skip } = S.replay;
+    R.speed = opts.fast ? 2.6 : 1;
+    S.st = final; S.replay = null; S.undo = []; S.mode = { k: 'none' };
+    R.sync(S.st);
+    save();
+    setHash(S.link.code);
+    S.busy = false;
+    refresh();
+    if (S.st.winner >= 0) { if (!S.dialog) victory(S.st.winner); } else if (skip) { if (isMine()) greet(S.st.cur); R.home(S.viewer); }
+  }
+  function skipReplay() { S.replay.skip = true; R.speed = 40; }
+
+  /** The message goes to somebody else, so it is written in their language. */
+  function linkMessage() {
+    const st = S.st, mine = A.lang, to = st.winner >= 0 ? st.players.find((p, i) => p.kind === 'human' && i !== S.link.me) : st.players[st.cur];
+    A.lang = to ? to.lang : mine;
+    const text = st.winner >= 0 ? T('linkOver') : T('linkText', { name: plainName(st.cur) });
+    A.lang = mine;
+    return text;
+  }
+  function passedOn() { S.link.shared = true; save(); }
+  async function sendLink() {
+    try { await navigator.share({ text: linkMessage(), url: address() }); passedOn(); } catch (e) { if (e.name !== 'AbortError') copyLink(); }
+  }
+  async function copyLink() {
+    const url = address(), field = document.createElement('textarea');
+    let done = true;
+    try { await navigator.clipboard.writeText(url); } catch {
+      // Pages without https have no clipboard, but may still copy a selection.
+      field.value = url; field.readOnly = true; $('card').append(field); field.select();
+      try { done = document.execCommand('copy'); } catch { done = false; }
+      field.remove();
+    }
+    S.copied = done ? 'yes' : 'no';
+    if (done) passedOn();
+    if (S.dialog) S.dialog();
+  }
+  const sendButtons = () => `${navigator.share ? `<button class="btn go" data-do="send">${T('send')}</button>` : ''}<button class="btn ${navigator.share ? '' : 'go'}" data-do="copy">${T(S.copied === 'yes' ? 'copied' : 'copy')}</button>${S.copied === 'no' ? `<input class="url" readonly value="${esc(address())}" aria-label="${T('copy')}" onfocus="this.select()">` : ''}`;
+  const sending = (d) => { if (d.do === 'send') sendLink(); if (d.do === 'copy') copyLink(); };
+
+  /** again: the link was made earlier, so this may be the wrong person, or a shared device. */
+  function passDialog(again) {
+    const p = S.st.cur;
+    S.copied = '';
+    open((c) => {
+      const n = { name: name(p) };
+      c.className = 'mid';
+      c.innerHTML = `<img class="big" src="${A.thumb('emblem', 0, S.st.players[p].color, 104)}" alt=""><h2>${T(again ? 'waiting' : 'sendTo', n)}</h2><p>${T('sendNote', n)}</p>
+        <div class="stack">${sendButtons()}${again ? `<button class="btn" data-do="here">${T('playAs', n)}</button>` : ''}<button class="btn" data-do="close">${T('look')}</button></div>`;
+    });
+    S.act = (d) => {
+      sending(d);
+      if (d.do === 'here') arrive(S.link.code, A.link.unpack(S.link.code));
+    };
   }
 
   /* ---------- heads-up display ---------- */
@@ -369,8 +598,10 @@
     const scroll = el.querySelector('.cards')?.scrollLeft || 0;
     const inc = () => A.income(st, st.cur)[0] - A.appetite(st, st.cur);
     let html = '';
-    if (st.winner >= 0) html = `<div class="sheet unit"><h3>${T('wins', { name: name(st.winner) })}</h3><button class="btn go" data-do="again">${T('again')}</button></div>`;
-    else if (!isHuman()) html = `<div class="sheet line">${T('thinking', { name: name(st.cur) })}</div>`;
+    if (S.replay) html = `<div class="sheet unit"><h3>${T('playing', { name: name(st.cur) })}</h3><button class="btn go" data-do="skip">${T('skip')}</button></div>`;
+    else if (st.winner >= 0) html = `<div class="sheet unit"><h3>${T('wins', { name: name(st.winner) })}</h3><button class="btn go" data-do="again">${T('again')}</button></div>`;
+    else if (isAI()) html = `<div class="sheet line">${T('thinking', { name: name(st.cur) })}</div>`;
+    else if (!isMine()) html = `<div class="sheet unit"><h3>${T('waiting', { name: name(st.cur) })}</h3><button class="btn" data-do="send">${T('send')}</button></div>`;
     else if (m.k === 'build' || m.k === 'launch') {
       const all = m.k === 'build' ? A.STRUCTS : A.SHIPS;
       const cards = Object.keys(all).map((type) => `<button data-type="${type}" class="${m.type === type ? 'on' : ''} ${A.canPay(st, st.cur, all[type].cost) ? '' : 'dear'}"><img src="${A.thumb(m.k === 'build' ? 'struct' : 'ship', type, P.color)}" alt="">${T(type)}${priceTag(all[type].cost, P.res)}</button>`).join('');
@@ -475,6 +706,8 @@
   $('panel').onclick = (ev) => {
     const b = ev.target.closest('button');
     if (b && b.dataset.do === 'again') return quit();
+    if (b && b.dataset.do === 'skip' && S.replay) return skipReplay();
+    if (b && b.dataset.do === 'send' && !S.busy) { A.audio.sfx('tap'); return passDialog(true); }
     if (!b || !myTurn()) return;
     if (b.dataset.type) { A.audio.sfx('tap'); setMode({ k: S.mode.k, type: b.dataset.type }); }
     if (b.dataset.do === 'fire') fire();
@@ -671,24 +904,27 @@
         <h3>${T('h_dmg')}</h3>
         <table class="dmg"><tr><th></th>${cols.map((t) => `<th><img src="${t === 's' ? A.thumb('struct', 'port', 1) : A.thumb('ship', t, 1)}" alt="${T(t === 's' ? 'struct' : t)}"></th>`).join('')}</tr>
         ${A.SHIP_TYPES.map((a) => `<tr><td><img src="${A.thumb('ship', a, 0)}" alt="${T(a)}"></td>${cols.map((b) => { const n = A.SHIPS[a].dmg[b]; return `<td class="${n >= 5 ? 'hi' : n <= 1 ? 'lo' : ''}">${n}</td>`; }).join('')}</tr>`).join('')}</table>
+        <h3>${T('h_link')}</h3><p>${T('h_link1')}</p><p>${T('h_link2')}</p>
         <h3>${T('h_keys')}</h3><p>${T('h_keys1')}</p>
         <button class="btn go closer" data-do="close">${T('close')}</button>`;
     });
   }
 
   function victory(p) {
-    if (S.st.players[p].kind === 'human') view(p);
+    if (isHere(p)) view(p);
     A.audio.sfx('win');
-    const st = S.st;
+    const st = S.st, tell = S.link && S.link.sent;
+    S.copied = '';
     open((c) => {
       c.className = 'mid';
       c.innerHTML = `<img class="big" src="${A.thumb('emblem', 0, st.players[p].color, 104)}" alt=""><h2>${T('wins', { name: name(p) })}</h2>
         <p>${T('winLast', { r: st.round })}</p>
         <table style="margin-top:12px"><tr><th></th><th>${T('portsH')}</th><th>${T('sunk')}</th><th>${T('lost')}</th></tr>
         ${st.players.map((q, i) => ({ q, i, n: A.ports(st, i).length })).sort((a, b) => (b.i === p) - (a.i === p) || b.n - a.n).map(({ q, i, n }) => `<tr><td><img src="${A.thumb('emblem', 0, q.color)}" alt="" style="width:26px;height:26px;vertical-align:middle"> ${name(i)}</td><td>${n}</td><td>${q.kills}</td><td>${q.lost}</td></tr>`).join('')}</table>
-        <div class="stack"><button class="btn go" data-do="again">${T('again')}</button><button class="btn" data-do="close">${T('look')}</button></div>`;
+        ${tell ? `<p style="margin-top:12px">${T('endNote')}</p>` : ''}
+        <div class="stack">${tell ? sendButtons() : ''}<button class="btn ${tell ? '' : 'go'}" data-do="again">${T('again')}</button><button class="btn" data-do="close">${T('look')}</button></div>`;
     }, { locked: true });
-    S.act = (d) => { if (d.do === 'again') quit(); };
+    S.act = (d) => { sending(d); if (d.do === 'again') quit(); };
   }
 
   function toast(text, ms) {
@@ -720,5 +956,8 @@
   R.init(map);
   setLang(opts.lang);
   preview();
+  const fromAddress = () => { const code = location.hash.slice(1); if (canLink && code) openLink(code); };
+  addEventListener('hashchange', fromAddress);
+  fromAddress();
   A.debug = { S, act, tap };
 })();

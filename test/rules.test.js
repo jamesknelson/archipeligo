@@ -1,6 +1,7 @@
 // node --test test/*.test.js
 import test from 'node:test';
 import assert from 'node:assert';
+import { createHash } from 'node:crypto';
 import A from './load.js';
 const make = (seed = 5, n = 2, R = 4) => A.newGame({ seed, R, players: Array.from({ length: n }, () => ({ kind: 'ai', level: 2 })) });
 const rich = (st) => { st.players.forEach((p) => (p.res = [90, 90, 90, 90])); return st; };
@@ -46,6 +47,13 @@ test('the same seed gives the same board', () => {
   const key = () => JSON.stringify(A.board(99, 4, 2).tiles), a = key();
   for (let i = 0; i < 6; i++) A.board(i + 200, 4, 2); // push it out of the cache
   assert.equal(key(), a);
+});
+
+// Devices share a seed, not a map. If this fails, saved games and links made
+// before your change will open on a different map.
+test('maps have not changed', () => {
+  const print = (...a) => createHash('sha256').update(JSON.stringify([A.board(...a).starts, A.board(...a).tiles.map((t) => [t.land, t.mount, t.res])])).digest('hex').slice(0, 12);
+  assert.deepEqual([print(1, 4, 2), print(22, 5, 3), print(333, 6, 4), print(4444, 7, 4)], ['31de2e242106', '38451245091d', '510330a6bfd9', 'a90aee974966']);
 });
 
 test('one ship per edge; enemy ships block all but Mantas; forts block all but their owner', () => {

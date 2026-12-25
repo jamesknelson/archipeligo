@@ -2,7 +2,9 @@
  *
  * Units: one hex edge = 1. Hexes are pointy-top, y points down.
  * Everything here is a pure function of (seed, radius, players), so a saved
- * game only has to remember those three numbers.
+ * game only has to remember those three numbers. It must come out the same in
+ * every browser, because games are passed between devices: never let a sort
+ * draw random numbers, since each browser compares in its own order.
  */
 (function () {
   const A = (globalThis.Archi = globalThis.Archi || {});
@@ -125,7 +127,7 @@
     return isle;
   }
 
-  function tryBoard(R, players, rnd) {
+  function tryBoard(R, players, rnd, old) {
     const G = geometry(R);
     const { tiles, verts, edges } = G;
     const isle = growIslands(G, rnd);
@@ -166,7 +168,7 @@
 
     G.starts = pickStarts(G, players, rnd);
     if (!G.starts) return null;
-    placeResources(G, rnd);
+    placeResources(G, rnd, old);
 
     // Distances between vertices along edges, for weapon ranges.
     const N = verts.length, dist = new Uint8Array(N * N).fill(255), q = new Int32Array(N);
@@ -201,7 +203,7 @@
   }
 
   /** Each tile holds up to three units in all, of one or two kinds. */
-  function placeResources(G, rnd) {
+  function placeResources(G, rnd, old) {
     const { tiles } = G, starts = G.starts.map((i) => tiles[i]);
     const home = (t) => Math.min(...starts.map((s) => hexDist(s, t)));
     const land = tiles.filter((t) => t.land), sea = tiles.filter((t) => !t.land);
@@ -225,7 +227,10 @@
       else if (r < 0.46) { t.res[KELP] = roll(2); t.res[OIL] = 1; }
     }
     // Uranium lies out in the water, away from everybody's doorstep.
-    const deep = shuffle(sea.filter((t) => t.ring < G.R && home(t) >= 2), rnd).sort((a, b) => home(b) - home(a) + (rnd() - 0.5) * 3);
+    const far = shuffle(sea.filter((t) => t.ring < G.R && home(t) >= 2), rnd);
+    // Games saved before version 3 keep the map they started on.
+    const deep = old ? far.sort((a, b) => home(b) - home(a) + (rnd() - 0.5) * 3)
+      : far.map((t) => ({ t, k: home(t) + rnd() * 3 })).sort((a, b) => b.k - a.k).map((f) => f.t);
     let left = Math.max(G.starts.length + 1, Math.round(tiles.length / 15));
     for (const gap of [3, 2, 1])
       for (const t of deep) {
@@ -251,12 +256,12 @@
   }
 
   const cache = new Map();
-  A.board = function (seed, R, players) {
-    const key = seed + ':' + R + ':' + players;
+  A.board = function (seed, R, players, old = false) {
+    const key = seed + ':' + R + ':' + players + (old ? ':old' : '');
     if (cache.has(key)) return cache.get(key);
     const rnd = A.rng(seed);
     let G = null;
-    for (let i = 0; i < 400 && !G; i++) G = tryBoard(R, players, rnd);
+    for (let i = 0; i < 400 && !G; i++) G = tryBoard(R, players, rnd, old);
     if (!G) throw new Error('could not generate a board for ' + key);
     if (cache.size > 4) cache.clear();
     cache.set(key, G);

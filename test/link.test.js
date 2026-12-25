@@ -1,0 +1,74 @@
+// Whole games passed by link: every hand-over must arrive exactly as it was sent.
+import test from 'node:test';
+import assert from 'node:assert';
+import A from './load.js';
+
+const plain = (o) => JSON.parse(JSON.stringify(o));
+
+/** Computer players play a game, handing it over by link after every turn.
+ *  Each device knows only the link it was given. */
+function relay(seed, R, n, each, limit = 60) {
+  const rnd = A.rng(seed), id = A.link.newId();
+  const names = ['James', 'ゆきさん', '', '🐙🐙🐙'];
+  const first = A.newGame({ seed, R, players: Array.from({ length: n }, (_, i) => ({ kind: i === 3 ? 'ai' : 'human', level: 2, name: names[i], lang: i % 2 ? 'ja' : 'en' })) });
+  let code = A.link.pack({ id, base: first, log: [] }, first), seq = -1;
+  for (;;) {
+    const g = A.link.unpack(code), st = g.final, me = st.cur, log = [...g.log], mem = A.ai.memory();
+    assert.equal(g.id, id);
+    assert(!g.changed);
+    assert(A.link.seq(st) > seq, 'turn numbers go up');
+    seq = A.link.seq(st);
+    if (st.winner >= 0 || st.round > limit) return st;
+    while (st.cur === me && st.winner < 0) { const a = A.ai.next(st, mem, rnd); A.apply(st, a); log.push(a); }
+    const part = st.winner < 0 ? A.link.trim(g.base, log, st.cur) : { base: g.base, log };
+    code = A.link.pack({ id, ...part }, st);
+    const back = A.link.unpack(code);
+    assert.deepStrictEqual(plain(back.final), plain(st));
+    assert.deepStrictEqual(back.log, plain(part.log));
+    // Nobody is shown their own turns again, and nobody misses one.
+    const turns = part.log.filter((a) => a.t === 'end').length;
+    if (st.winner < 0) assert(turns <= n - 1 || st.round <= 2, 'only what they missed');
+    each(code);
+  }
+}
+
+test('games survive being passed by link', () => {
+  let longest = 0, done = 0;
+  for (const [R, n, games] of [[4, 2, 5], [5, 3, 2], [5, 4, 2], [7, 4, 1]])
+    for (let g = 0; g < games; g++) done += relay(100 + g * 17 + n, R, n, (c) => { longest = Math.max(longest, c.length); assert.match(c, /^a[\w-]+z$/); }).winner >= 0;
+  assert(done >= 8, 'most games finish');
+  assert(longest < 3000, 'links stay short: ' + longest);
+});
+
+const sample = () => {
+  const st = A.newGame({ seed: 9, R: 4, players: [{ kind: 'human' }, { kind: 'human' }] }), base = plain(st), log = [{ t: 'end' }];
+  A.apply(st, log[0]);
+  return { st, base, log };
+};
+
+test('damaged links are refused', () => {
+  const { st, base, log } = sample(), code = A.link.pack({ id: 5, base, log }, st);
+  const why = (c) => { try { A.link.unpack(c); return 'opened'; } catch (e) { return e.why; } };
+  assert.equal(why(code), 'opened');
+  for (let i = 1; i < code.length; i++) {
+    assert.equal(why(code.slice(0, i)), 'broken', 'cut at ' + i);
+    assert.equal(why(code.slice(0, i) + (code[i] === 'B' ? 'C' : 'B') + code.slice(i + 1)), 'broken', 'typo at ' + i);
+  }
+  for (const c of ['', 'hello', 'a', 'z', '%E3%81%82']) assert.equal(why(c), 'broken');
+  assert.equal(why('b' + code.slice(1)), 'version');
+});
+
+test('a game survives a change to the rules', () => {
+  const { st, base, log } = sample(), was = A.SHIPS.skiff.cost;
+  const berth = A.berths(st, 1)[0], more = [{ t: 'launch', type: 'skiff', e: berth }, { t: 'end' }];
+  more.forEach((a) => A.apply(st, a));
+  const code = A.link.pack({ id: 5, base, log: [...log, ...more] }, st);
+  try {
+    A.SHIPS.skiff.cost = [0, 1, 99, 0];
+    const g = A.link.unpack(code);
+    assert(g.changed);
+    assert.deepStrictEqual(g.log.map((a) => a.t), ['end', 'end'], 'the launch they can no longer afford is left out');
+    assert.equal(g.final.cur, 0);
+  } finally { A.SHIPS.skiff.cost = was; }
+  assert(!A.link.unpack(code).changed);
+});
