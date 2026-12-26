@@ -244,7 +244,35 @@ test('towers fire once a round: by themselves at whoever comes close, or when to
   A.apply(st, { t: 'attack', ship: gun.id, target: foe.id }); assert.equal(foe.hp, 14, 'automatic towers can be aimed too');
   assert.equal(gun.hp, A.STRUCTS.tower.hp, 'and nobody answers them');
   assert.equal(shots(end(st)), 0); end(st);
-  assert.equal(shots(end(st)), 1, 'a shot still unused goes at the end of the turn'); assert.equal(foe.hp, 11);
+  assert.equal(shots(end(st)), 0, 'a shot still unused is kept for their turn'); assert(!gun.fired);
+});
+
+test('firing back takes the one shot a tower has', () => {
+  const st = make(), G = A.G(st), { gun, by } = battery(st, 'tower'), shots = (ev) => ev.filter((e) => e.t === 'shot' && e.from === gun.id).length;
+  const foe = ship(st, 1, 'leviathan', by);
+  st.cur = 1;
+  assert.equal(A.preview(st, foe, gun).take, A.STRUCTS.tower.hit, 'the player is told');
+  assert.equal(shots(A.apply(st, { t: 'attack', ship: foe.id, target: gun.id })), 1); assert.equal(foe.hp, 17); assert(gun.fired);
+  gun.hp = 10; assert.equal(A.preview(st, foe, gun).take, 0);
+  assert.equal(shots(A.apply(st, { t: 'attack', ship: foe.id, target: gun.id })), 0, 'the second attack goes unanswered'); assert.equal(foe.hp, 17);
+  // Shooting at something else in range counts too; a tower that waits for orders keeps its shot; a dead one says nothing.
+  const other = struct(st, 0, 'harvester', G.tiles.find((t) => t.i !== gun.tile && !A.buildingAt(st, t.i) && A.shotDist(G, foe, { tile: t.i }) === 1).i);
+  foe.shots = 2; gun.fired = false; assert.equal(shots(A.apply(st, { t: 'attack', ship: foe.id, target: other.id })), 1); assert.equal(foe.hp, 14);
+  gun.fired = false; gun.auto = false; gun.hp = 10; assert.equal(shots(A.apply(st, { t: 'attack', ship: foe.id, target: gun.id })), 0); assert(!gun.fired);
+  gun.auto = true; gun.hp = 1; foe.shots = 1; assert.equal(A.preview(st, foe, gun).take, 0); assert.equal(shots(A.apply(st, { t: 'attack', ship: foe.id, target: gun.id })), 0); assert.equal(foe.hp, 14);
+});
+
+test('no tower fires twice before its owner has had another turn', () => {
+  let some = 0;
+  for (let g = 0; g < 4; g++) {
+    const st = A.newGame({ seed: 40 + g, R: 4, players: [1, 2, 2].slice(g % 2).map((level) => ({ kind: 'ai', level })) }), mem = A.ai.memory(), rnd = A.rng(g), spent = new Map();
+    while (st.winner < 0 && st.round < 30) {
+      const me = st.cur, a = A.ai.next(st, mem, rnd), guns = new Map(st.structs.filter((s) => s.auto !== undefined).map((s) => [s.id, s.p]));
+      for (const e of A.apply(st, a)) if (e.t === 'shot' && guns.has(e.from)) { assert(!spent.has(e.from), `seed ${40 + g}, round ${st.round}`); spent.set(e.from, guns.get(e.from)); some++; }
+      if (a.t === 'end') for (const [id, p] of spent) if (p === me) spent.delete(id);
+    }
+  }
+  assert(some > 20);
 });
 
 test('towers under manual control wait for an order', () => {
@@ -268,8 +296,7 @@ test('a new tower is ready once the turn is over', () => {
 test('lasers burn buildings as well, launchers only reach ships and only over water', () => {
   const st = make(), G = A.G(st), { gun, t } = battery(st, 'laser'), old = struct(st, 1, 'factory', t.n.find((n) => n >= 0 && G.tiles[n].land) ?? t.n[0], { on: true, run: 0 });
   A.apply(st, { t: 'attack', ship: gun.id, target: old.id }); assert.equal(old.hp, A.STRUCTS.factory.hp - A.STRUCTS.laser.land);
-  end(st); end(st); const hp = old.hp;
-  assert(end(st).some((e) => e.t === 'shot' && e.to === old.id), 'with no ship about, it goes for the building'); assert.equal(old.hp, hp - A.STRUCTS.laser.land + 1, 'less what it mended since');
+  const hp = old.hp; end(st); assert.equal(old.hp, hp + 1, 'but only when told to, so it just mends');
   gun.type = 'tower'; assert.equal(A.aimAt(st, gun, old), 'never');
   // The far side of a neighbouring piece of land.
   let some = 0;
@@ -285,8 +312,8 @@ test('lasers burn buildings as well, launchers only reach ships and only over wa
 
 test('a laser can bring down the last harbor and end the game', () => {
   const st = make(), G = A.G(st), foe = harbor(st, 1); st.ships = []; foe.hp = 2;
-  struct(st, 0, 'laser', G.tiles[foe.tile].n.find((n) => n >= 0), { auto: true, fired: false });
-  const ev = end(st); assert.equal(st.winner, 0); assert.equal(ev.at(-1).t, 'win');
+  const gun = struct(st, 0, 'laser', G.tiles[foe.tile].n.find((n) => n >= 0), { auto: true, fired: false });
+  const ev = A.apply(st, { t: 'attack', ship: gun.id, target: foe.id }); assert.equal(st.winner, 0); assert.equal(ev.at(-1).t, 'win');
 });
 
 test('a Skiff does one job a turn, and is done sailing then, unless a harbor does the work', () => {

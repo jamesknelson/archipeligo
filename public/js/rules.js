@@ -52,7 +52,7 @@
   A.SPOT = 3;
 
   // "hit" is what a tower does to any ship, "land" what it does to any building,
-  // and "ret" what a structure answers an attack with. "expert" takes an Engineer.
+  // and "ret" what a harbor answers every attack with: a tower only has its one shot. "expert" takes an Engineer.
   // "gap" is how many tiles have to lie between two harbors of the same player.
   A.STRUCTS = {
     harbor:       { cost: [0, 10, 3, 0, 0], hp: 22, kind: 'harbor', range: 2, ret: 2, weapon: 'cannon', income: [3, 1, 0, 0, 0], sonar: 2, heals: 3, gap: 2 },
@@ -60,8 +60,8 @@
     rig:          { cost: [0, 5, 0, 0, 0], hp: 8, kind: 'works' },
     factory:      { cost: [0, 7, 4, 0, 0], hp: 12, kind: 'works', uses: [0, 1, 1, 0, 0], makes: 3 },
     concentrator: { cost: [0, 5, 4, 4, 0], hp: 12, kind: 'works', expert: true, uses: [0, 0, 1, 1, 0], makes: 4 },
-    tower:        { cost: [0, 5, 0, 0, 0], hp: 10, kind: 'tower', range: 2, ret: 2, hit: 3, weapon: 'torpedo' },
-    laser:        { cost: [0, 5, 2, 3, 2], hp: 14, kind: 'tower', expert: true, range: 3, ret: 3, hit: 6, land: 4, weapon: 'laser' },
+    tower:        { cost: [0, 5, 0, 0, 0], hp: 10, kind: 'tower', range: 2, hit: 3, weapon: 'torpedo' },
+    laser:        { cost: [0, 5, 2, 3, 2], hp: 14, kind: 'tower', expert: true, range: 3, hit: 6, land: 4, weapon: 'laser' },
     locks:        { cost: [0, 4, 0, 1, 0], hp: 14, kind: 'tower' },
   };
   A.STRUCT_TYPES = Object.keys(A.STRUCTS);
@@ -267,7 +267,9 @@
   A.preview = function (st, u, target, e = u.e) {
     const deal = Math.min(A.damage(A.G(st), u, target), target.hp);
     const kill = deal >= target.hp;
-    return { deal, kill, take: kill ? 0 : A.returnFire(st, u, target, e) };
+    // Loaded towers join in, unless this shot destroys them.
+    const sum = A.isShip(u) ? A.watching(st, u, e).reduce((n, w) => n + (kill && w.id === target.id ? 0 : A.damage(A.G(st), w, u)), 0) : 0;
+    return { deal, kill, take: (kill ? 0 : A.returnFire(st, u, target, e)) + sum };
   };
 
   /** Everything a ship or a loaded tower could fire at. */
@@ -276,7 +278,7 @@
     return [...st.ships, ...st.structs].filter((t) => t.p !== u.p && A.aimAt(st, u, t, e) === want);
   };
 
-  /** The enemy towers that would fire at this ship if it stopped at e. */
+  /** The enemy towers that would fire at this ship if it stopped at e, or shot at something from there. */
   A.watching = (st, ship, e = ship.e) => st.structs.filter((w) => w.p !== ship.p && w.auto && !w.fired && A.aimAt(st, w, { ...ship, e }) === 'ok');
 
   /* ---------- where things can be built ---------- */
@@ -373,7 +375,7 @@
     if (alive.length === 1) { st.winner = alive[0]; ev.push({ t: 'win', p: st.winner }); }
   }
 
-  /** A tower lets fly by itself. It is loaded again when its owner's turn ends. */
+  /** A tower lets fly by itself. That was its shot until its owner's next turn ends. */
   function volley(st, w, target, ev) {
     const dmg = Math.min(A.damage(A.G(st), w, target), target.hp);
     w.fired = true;
@@ -403,15 +405,18 @@
       need(s && s.p === st.cur, 'not yours');
       const target = A.targets(st, s).find((t) => t.id === a.target);
       need(target, 'no shot');
-      const pre = A.preview(st, s, target), ship = A.isShip(s);
+      const pre = A.preview(st, s, target), ship = A.isShip(s), reply = pre.kill ? 0 : A.returnFire(st, s, target);
+      // Whoever has not found a Manta by now is taken by surprise.
+      const guns = ship ? A.watching(st, s) : [];
       if (ship) { s.shots--; s.mp = 0; if (under(s)) s.up = true; } else s.fired = true;
       ev.push({ t: 'shot', from: s.id, to: target.id, weapon: A.spec(s).weapon, dmg: pre.deal, hp: target.hp - pre.deal });
       hit(st, target, pre.deal, s.p, ev);
-      if (pre.take && st.winner < 0) {
-        const dmg = Math.min(pre.take, s.hp);
+      if (reply && st.winner < 0) {
+        const dmg = Math.min(reply, s.hp);
         ev.push({ t: 'shot', from: target.id, to: s.id, weapon: A.spec(target).weapon, dmg, hp: s.hp - dmg });
         hit(st, s, dmg, target.p, ev);
       }
+      for (const w of guns) if (s.hp > 0 && st.winner < 0 && st.structs.includes(w)) volley(st, w, s, ev);
     },
     build(st, a, ev) {
       const T = A.STRUCTS[a.type];
@@ -451,18 +456,8 @@
       ev.push({ t: 'launch', id: s.id, type: a.type });
     },
     end(st, a, ev) {
-      const G = A.G(st), me = st.cur;
-      // An automatic tower that is still loaded fires at the closest ship, or
-      // failing that the closest building it can hurt. Then they all reload.
-      const towers = st.structs.filter((s) => s.p === me && s.fired !== undefined);
-      for (const w of towers) {
-        if (!w.auto || st.winner >= 0) continue;
-        const [foe] = A.targets(st, w).map((s) => ({ s, ship: A.isShip(s), d: A.shotDist(G, w, s) }))
-          .sort((x, y) => y.ship - x.ship || x.d - y.d || x.s.hp - y.s.hp || x.s.id - y.s.id);
-        if (foe) volley(st, w, foe.s, ev);
-      }
-      if (st.winner >= 0) return;
-      for (const w of towers) w.fired = false;
+      const me = st.cur;
+      for (const w of st.structs) if (w.p === me && w.fired) w.fired = false;
       const made = runWorks(st, me, st.players[me].res);
       for (const m of made) m.s.run = Math.min(A.RAMP * (A.TOP - 1), m.s.run + 1);
       if (made.length) ev.push({ t: 'works', p: me, list: made.map(({ s, r, n }) => ({ id: s.id, r, n })) });

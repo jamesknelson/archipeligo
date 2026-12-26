@@ -714,8 +714,7 @@
 
   /* ---------- heads-up display ---------- */
 
-  // Automatic towers see to themselves, so nobody has to be reminded of them.
-  const idle = () => [...S.st.ships, ...S.st.structs].filter((s) => s.p === S.st.cur && !s.auto && (s.mp > 0 || A.targets(S.st, s).length));
+  const idle = () => [...S.st.ships, ...S.st.structs].filter((s) => s.p === S.st.cur && (s.mp > 0 || A.targets(S.st, s).length));
 
   function refresh() {
     if (!S.playing) return;
@@ -745,7 +744,7 @@
     // Map highlights.
     const ui = R.ui;
     Object.assign(ui, { viewer: S.viewer, selected: 0, moves: [], watched: new Set(), berths: [], tiles: [], verts: [], targets: [], blocked: [], aim: 0, color: P.color, hover: null });
-    ui.ready = new Set([...waiting, ...(mine ? st.structs.filter((s) => s.p === st.cur && s.auto && A.targets(st, s).length) : [])].map((s) => s.id));
+    ui.ready = new Set(waiting.map((s) => s.id));
     if (m.k === 'info') ui.selected = m.id;
     if (mine && m.k === 'ship') {
       const s = A.find(st, m.id);

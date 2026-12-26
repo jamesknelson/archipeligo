@@ -142,13 +142,13 @@
       const best = new Map();
       for (const e of spots) for (const t of near) {
         if (A.aimAt(c.st, s, t, e) !== 'ok') continue;
+        // Whatever the towers would do on the way there is part of what it takes.
         const pre = A.preview(c.st, s, t, e);
         let cost = 0;
         if (ship) {
           const own = VALUE[s.type];
           cost = pre.take >= s.hp ? own * 1.3 : (pre.take / S.hp) * own * c.W.take;
           cost += c.W.risk * (risk(c, s, e, true) - safest * c.W.relief) + (e === s.e ? 0 : 0.02);
-          for (const w of e === s.e ? [] : A.watching(c.st, s, e)) cost += (A.damage(c.G, w, s) >= s.hp ? 1.3 : A.damage(c.G, w, s) / S.hp) * own;
         }
         const old = best.get(t.id);
         if (!old || cost < old.cost) best.set(t.id, { s, t, e, cost, ...pre });
