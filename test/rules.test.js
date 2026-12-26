@@ -145,6 +145,16 @@ test('concentrators and lasers take an Engineer, made from a Skiff in harbor', (
   assert.deepEqual(A.sites(st, 0, 'concentrator'), [], 'two jobs a turn');
 });
 
+test('a Gunboat in harbor can be plated over into an Ironclad', () => {
+  const st = rich(make()), G = A.G(st), s = ship(st, 0, 'gunboat', A.berths(st, 0)[0]), up = { t: 'launch', type: 'ironclad', e: s.e };
+  s.hp = 3; A.apply(st, up);
+  assert.equal(s.type, 'ironclad'); assert.equal(s.hp, 3 + A.SHIPS.ironclad.hp - A.SHIPS.gunboat.hp); assert.equal(s.mp + s.shots, 0);
+  assert.deepEqual(A.salvage(s), [0, 6, 0, 0, 0], 'the Gunboat inside counts too');
+  assert.throws(() => A.apply(st, up), 'once is enough');
+  for (const o of A.SHIP_TYPES) assert.equal(A.SHIPS[o].dmg.ironclad, A.SHIPS[o].dmg.gunboat, 'it is hit like a Gunboat');
+  assert.equal(A.damage(G, s, { e: 0, type: 'manta' }), A.SHIPS.gunboat.dmg.manta, 'and hits like one');
+});
+
 test('uranium is always within reach of an Engineer', () => {
   for (let seed = 1; seed <= 40; seed++) for (const [R, n] of [[4, 2], [5, 3], [7, 4]]) {
     const G = A.board(seed, R, n);

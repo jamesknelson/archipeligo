@@ -23,7 +23,7 @@
   const R = (A.render = {
     cam, pad, sprites, speed: 1,
     // What the interface wants highlighted.
-    ui: { selected: 0, ready: new Set(), moves: [], watched: new Set(), marked: new Set(), berths: [], tiles: [], verts: [], targets: [], blocked: [], aim: 0, hover: null, color: 0, viewer: 0 },
+    ui: { selected: 0, ready: new Set(), moves: [], watched: new Set(), berths: [], tiles: [], verts: [], targets: [], blocked: [], aim: 0, hover: null, color: 0, viewer: 0 },
   });
   const now = () => performance.now() / 1000;
   const wait = (s) => new Promise((ok) => setTimeout(ok, (s * 1000) / R.speed));
@@ -615,12 +615,7 @@
     for (const s of sprites.values()) place(s, t);
     const ships = [...sprites.values()].filter((s) => s.ship && (s.seen || s.anim)).sort((a, b) => b.low - a.low), builds = [...sprites.values()].filter((s) => !s.ship).sort((a, b) => a.y - b.y);
     for (const s of [...ships, ...builds.filter((s) => s.gun)]) {
-      if (ui.marked.has(s.id)) {
-        // Can be made into something else.
-        const over = hot && hot.e !== undefined && A.find(st, s.id)?.e === hot.e;
-        ctx.beginPath(); ctx.arc(s.x, s.y, 32 + Math.sin(t * 4) * 2, 0, TAU); ctx.fillStyle = 'rgba(255,226,150,.4)'; ctx.fill();
-        ctx.lineWidth = 9; ctx.strokeStyle = A.INK; ctx.stroke(); ctx.lineWidth = 5; ctx.strokeStyle = over ? '#fff' : A.COLORS[ui.color].light; ctx.stroke();
-      } else if (s.id === ui.selected) {
+      if (s.id === ui.selected) {
         ctx.beginPath(); ctx.arc(s.x, s.y, 31 + Math.sin(t * 5) * 1.5, 0, TAU); ctx.fillStyle = 'rgba(255,255,255,.32)'; ctx.fill();
         ctx.setLineDash([9, 7]); ctx.lineDashOffset = -t * 14; ctx.lineWidth = 3.5; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.setLineDash([]);
       } else if (ui.ready.has(s.id)) {

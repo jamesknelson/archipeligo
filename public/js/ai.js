@@ -8,7 +8,7 @@
   const WORTH = [0.8, 1, 1.4, 2.6, 5];
   const price = (cost) => cost.reduce((n, c, i) => n + c * WORTH[i], 0);
   const VALUE = {};
-  for (const t of A.SHIP_TYPES) VALUE[t] = price(A.SHIPS[t].cost);
+  for (const t of A.SHIP_TYPES) VALUE[t] = price(A.spent({ type: t, e: 0 }));
   for (const t of A.STRUCT_TYPES) VALUE[t] = price(A.STRUCTS[t].cost);
   A.price = price;
 
@@ -24,7 +24,7 @@
     factory: 13.2, factories: 4.34, conc: 27.2, concs: 9.9, harbor: 53.6, harbors: 3.33,
     tower: 1.33, laser: 3.66, locks: 0.581, forward: 0.764, cover: 0.0761,
     // ships
-    skiff2: 8.56, skiffMore: 0.861, skiffEnd: 11.8, eng: 35, army: 0.998, drive: 0.401, ramp: 0.038, match: 0.39, same: 0.206, siege: 0.347,
+    skiff2: 8.56, skiffMore: 0.861, skiffEnd: 11.8, eng: 35, iron: 20, spare: 10, army: 0.998, drive: 0.401, ramp: 0.038, match: 0.39, same: 0.206, siege: 0.347,
     // keeping house
     turns: 4.67, food: 1.63, plenty: 5.17, larder: 19.9, flood: 16.4, wait: 0.824, dear: 0.588,
   };
@@ -36,8 +36,8 @@
   //   buys   how much it gets round to building in a turn, on average
   //   plans  thinks ahead: see below
   const LEVELS = [
-    { noise: 0.9, bold: 0.6, idle: 0.3, buys: 1.85, care: 0.2 },
-    { noise: 0.5, bold: 0.75, idle: 0.15, buys: 2.1, care: 0.6 },
+    { noise: 0.9, bold: 0.6, idle: 0.3, buys: 1.05, care: 0.2 },
+    { noise: 0.5, bold: 0.75, idle: 0.15, buys: 1.55, care: 0.6 },
     { noise: 0.2, bold: 0.85, idle: 0.04, buys: 3.2, care: 0.9 },
     { noise: 0.05, bold: 0.9, idle: 0, buys: 99, care: 1, plans: true },
   ];
@@ -246,6 +246,8 @@
     const turns = (c.net - S.eats) < 0 ? c.res[KELP] / (S.eats - c.net) : 99;
     if (turns < c.W.turns) return 0;
     // One Engineer at a time will do, once there is oil for what it builds.
+    // Plate over Gunboats once scrap is piling up.
+    if (type === 'ironclad') return c.res[SCRAP] >= A.SHIPS[type].cost[SCRAP] + c.W.spare ? c.W.iron : 0;
     if (type === 'engineer') return !same && c.flow[OIL] >= 1 ? c.W.eng : 0;
     if (type === 'skiff') return same === 0 ? 6 : same < 5 && ((c.st.round < c.W.skiffEnd && !c.threat.length) || c.res[SCRAP] > 25) ? c.W.skiff2 - (same - 1) * c.W.skiffMore : 0;
     const army = c.fleet, mine = strength(army);
@@ -270,7 +272,8 @@
   }
 
   function spend(c) {
-    if (!c.mem.bought) c.mem.limit = Math.floor(c.L.buys + c.rnd());
+    // Whoever is hoarding gets round to more, or two of them could go on for ever.
+    if (!c.mem.bought) c.mem.limit = Math.floor(c.L.buys + c.rnd() + Math.max(0, c.res[SCRAP] - 40) / 40);
     if (c.mem.bought >= c.mem.limit) return null;
     const options = [];
     const add = (action, cost, worth) => {
@@ -291,7 +294,7 @@
     }
     for (const type of A.SHIP_TYPES) {
       const berths = A.berths(c.st, c.p, type);
-      if (berths.length || A.SHIPS[type].from) add({ t: 'launch', type, e: berths[0] }, A.SHIPS[type].cost, shipWorth(c, type));
+      if (berths.length || type === 'engineer') add({ t: 'launch', type, e: berths[0] }, A.SHIPS[type].cost, shipWorth(c, type));
     }
     options.sort((x, y) => y.v - x.v);
     // While saving up for something, only buy what does not put it off.
@@ -339,7 +342,7 @@
   function sail(c) {
     for (const s of c.mine) {
       if (s.mp <= 0 || c.mem.done.has(s.id)) continue;
-      const refit = s.type === 'skiff' && overhaul(c, s);
+      const refit = overhaul(c, s);
       if (refit) return refit;
       c.mem.done.add(s.id);
       if (c.rnd() < c.L.idle) continue;
@@ -349,10 +352,10 @@
     return null;
   }
 
-  /** A Skiff in harbor may be worth more as an Engineer. */
+  /** A ship in harbor may be worth more upgraded. */
   function overhaul(c, s) {
-    const type = 'engineer';
-    if (shipWorth(c, type) <= 0 || afford(c, A.SHIPS[type].cost) || !A.berths(c.st, c.p, type).includes(s.e) || risk(c, s, s.e) > 1) return null;
+    const type = A.upgradeOf(s.type);
+    if (!type || shipWorth(c, type) <= 0 || afford(c, A.SHIPS[type].cost) || !A.berths(c.st, c.p, type).includes(s.e) || (type === 'engineer' && risk(c, s, s.e) > 1)) return null;
     if (c.mem.bought >= (c.mem.limit ||= Math.floor(c.L.buys + c.rnd()))) return null;
     c.mem.bought++;
     return { t: 'launch', type, e: s.e };

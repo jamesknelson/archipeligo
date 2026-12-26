@@ -76,6 +76,19 @@
       shape(c, DARK, box(3, -4, 18, 2.6), 1.4); shape(c, DARK, box(3, 1.4, 18, 2.6), 1.4);
       shape(c, STEEL, disc(1, 0, 6)); shape(c, CONCRETE, box(-15, -4, 9, 8)); shape(c, LAMP, box(-9, -2.5, 2, 5), 0);
     },
+    // A Gunboat under riveted plates, with a ram for a bow.
+    ironclad(c, k) {
+      shape(c, STEEL, poly(30, 0, 17, -10, -18, -13, -25, -8, -25, 8, -18, 13, 17, 10));
+      shape(c, k.main, poly(20, 0, 11, -6.5, -16, -8.5, -20, -5, -20, 5, -16, 8.5, 11, 6.5), 1.6);
+      for (const s of [-1, 1]) {
+        for (const x of [-9, 3]) shape(c, null, line(x, s * 8, x, s * 11.6), 1.4);
+        for (const x of [-15, -3, 9]) shape(c, INK, disc(x, s * 10, 1), 0);
+      }
+      shape(c, null, line(30, 0, 20, 0), 1.6);
+      shape(c, DARK, box(3, -4, 18, 2.6), 1.4); shape(c, DARK, box(3, 1.4, 18, 2.6), 1.4);
+      shape(c, DARK, disc(0, 0, 7.6)); shape(c, STEEL, disc(0, 0, 4.6), 1.6);
+      shape(c, CONCRETE, box(-17, -4, 8, 8)); shape(c, LAMP, box(-12, -2.5, 2, 5), 0);
+    },
     // Low black submarine shaped like a ray.
     manta(c, k, t) {
       const f = Math.sin(t * 2.2) * 1.4;
@@ -399,7 +412,7 @@
     const c = cv.getContext('2d');
     c.scale((size * 2) / 64, (size * 2) / 64);
     c.translate(32, 32);
-    if (kind === 'ship') { const z = { skiff: 1.45, engineer: 1.2, gunboat: 1.15, support: 1.2, manta: 1.15, sentinel: 1.12, disrupter: 1.1 }[type] || 0.95; c.rotate(-0.5); c.scale(z, z); if (type === 'manta') c.translate(4, 0); A.drawShip(c, type, p); }
+    if (kind === 'ship') { const z = { skiff: 1.45, engineer: 1.2, gunboat: 1.15, ironclad: 1.05, support: 1.2, manta: 1.15, sentinel: 1.12, disrupter: 1.1 }[type] || 0.95; c.rotate(-0.5); c.scale(z, z); if (type === 'manta') c.translate(4, 0); A.drawShip(c, type, p); }
     else if (kind === 'struct') { const [y, z] = { harbor: [1, 0.64], harvester: [9, 1.3], rig: [16, 1.02], factory: [12, 1.02], concentrator: [11, 1.02], tower: [7, 1.18], laser: [18, 1.02], locks: [0, 1.5] }[type]; c.translate(type === 'harbor' ? -4 : 0, y); c.scale(z, z); A.drawStruct(c, type, p); }
     else if (kind === 'res') { c.scale(2.3, 2.3); A.drawToken(c, type); }
     else if (kind === 'emblem') { shape(c, A.COLORS[p].main, disc(0, 0, 27), 5); A.emblem(c, p, 0, p === 1 ? 2 : 0, 11); }

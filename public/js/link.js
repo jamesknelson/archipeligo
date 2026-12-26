@@ -19,7 +19,7 @@
   const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
   const FORMAT = 'c', LAST = 'z';   // 'a' was the first edition, now in v1/
   // Ships by number. New ones go at the end. The first eight fit in three bits, as they had to in 'b'.
-  const SHIPS = ['skiff', 'gunboat', 'support', 'manta', 'sentinel', 'disrupter', 'mothership', 'leviathan', 'engineer'];
+  const SHIPS = ['skiff', 'gunboat', 'support', 'manta', 'sentinel', 'disrupter', 'mothership', 'leviathan', 'engineer', 'ironclad'];
   const shipBits = (format) => (format === 'b' ? 3 : 4);
   const TYPES = ['move', 'attack', 'build', 'scrap', 'mode', 'launch', 'end'];
   const RES = [0, 1, 2, 3, 4];

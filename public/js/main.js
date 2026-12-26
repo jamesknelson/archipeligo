@@ -744,7 +744,7 @@
 
     // Map highlights.
     const ui = R.ui;
-    Object.assign(ui, { viewer: S.viewer, selected: 0, moves: [], watched: new Set(), marked: new Set(), berths: [], tiles: [], verts: [], targets: [], blocked: [], aim: 0, color: P.color, hover: null });
+    Object.assign(ui, { viewer: S.viewer, selected: 0, moves: [], watched: new Set(), berths: [], tiles: [], verts: [], targets: [], blocked: [], aim: 0, color: P.color, hover: null });
     ui.ready = new Set([...waiting, ...(mine ? st.structs.filter((s) => s.p === st.cur && s.auto && A.targets(st, s).length) : [])].map((s) => s.id));
     if (m.k === 'info') ui.selected = m.id;
     if (mine && m.k === 'ship') {
@@ -759,10 +759,7 @@
     if (mine && m.k === 'build' && m.type && A.canPay(st, st.cur, A.STRUCTS[m.type].cost)) {
       ui[m.type === 'locks' ? 'verts' : 'tiles'] = A.sites(st, st.cur, m.type);
     }
-    if (mine && m.k === 'launch' && m.type && A.canPay(st, st.cur, A.SHIPS[m.type].cost)) {
-      ui.berths = A.berths(st, st.cur, m.type);
-      if (A.SHIPS[m.type].from) ui.marked = new Set(ui.berths.map((e) => A.shipAt(st, e).id));
-    }
+    if (mine && m.k === 'launch' && m.type && A.canPay(st, st.cur, A.SHIPS[m.type].cost)) ui.berths = A.berths(st, st.cur, m.type);
     drawPanel();
     R.touch();
   }
@@ -779,13 +776,14 @@
     else if (!isMine()) html = `<div class="sheet unit"><h3>${T('waiting', { name: name(st.cur) })}</h3>${again}<button class="btn small" data-do="send">${T('send')}</button></div>`;
     else if (m.k === 'build' || m.k === 'launch') {
       const all = m.k === 'build' ? A.STRUCTS : A.SHIPS;
-      const cards = Object.keys(all).map((type) => `<button data-type="${type}" class="${m.type === type ? 'on' : ''} ${A.canPay(st, st.cur, all[type].cost) ? '' : 'dear'}"><img src="${A.thumb(m.k === 'build' ? 'struct' : 'ship', type, P.color)}" alt="">${T(type)}${priceTag(all[type].cost, P.res)}</button>`).join('');
+      // Upgrades are made on the ship itself.
+      const cards = Object.keys(all).filter((type) => !all[type].from).map((type) => `<button data-type="${type}" class="${m.type === type ? 'on' : ''} ${A.canPay(st, st.cur, all[type].cost) ? '' : 'dear'}"><img src="${A.thumb(m.k === 'build' ? 'struct' : 'ship', type, P.color)}" alt="">${T(type)}${priceTag(all[type].cost, P.res)}</button>`).join('');
       let note = T(m.k === 'build' ? 'chooseBuild' : 'chooseShip');
       if (m.type) {
         const lack = all[m.type].cost.map((n, r) => (P.res[r] < n ? T(A.RES[r]) + ' ' + (n - P.res[r]) : '')).filter(Boolean);
         const eats = all[m.type].eats;
-        note = describe(m.type) + (eats ? ` <b>${T('eats', { n: eats })}${A.lang === 'ja' ? '。' : '.'}</b>` : '') + (eats && !all[m.type].from && inc() < eats ? ` <b class="warn">${T('tooHungry')}</b>` : '') + '<br><b>' + (lack.length ? T('tooDear', { list: lack.join(T('listSep')) })
-          : m.k === 'build' ? siteNote(m.type) : T((A.berths(st, st.cur, m.type).length ? 'pick' : 'no') + (all[m.type].from ? 'Refit' : 'Berth'))) + '</b>';
+        note = describe(m.type) + (eats ? ` <b>${T('eats', { n: eats })}${A.lang === 'ja' ? '。' : '.'}</b>` : '') + (eats && inc() < eats ? ` <b class="warn">${T('tooHungry')}</b>` : '') + '<br><b>' + (lack.length ? T('tooDear', { list: lack.join(T('listSep')) })
+          : m.k === 'build' ? siteNote(m.type) : T(A.berths(st, st.cur, m.type).length ? 'pickBerth' : 'noBerth')) + '</b>';
       }
       html = `<div class="sheet"><div class="cards">${cards}</div><p>${note}</p></div>`;
     } else if (m.k === 'ship' || m.k === 'info') html = unitPanel(m);
@@ -812,7 +810,6 @@
   /** Who a ship type trades well or badly with, read straight from the damage table. */
   function matchups(type) {
     const good = [], bad = [], hits = (a, b) => ((A.SHIPS[a].dmg[b] || 0) * A.SHIPS[a].shots) / A.SHIPS[b].hp;
-    if (A.SHIPS[type].from) return '';
     for (const o of A.SHIP_TYPES) {
       if (o === type || A.SHIPS[o].from) continue;
       const give = hits(type, o), get = hits(o, type);
@@ -824,6 +821,14 @@
     if (D.tower >= 5) good.unshift(T('kTower'));
     const j = (l) => l.join(T('listSep'));
     return (good.length ? `<span class="fine">${T('strong', { x: j(good) })}</span>` : '') + (bad.length ? `<span class="bad">${T('weak', { x: j(bad) })}</span>` : '');
+  }
+
+  /** What one of your own units could be turned into where it is now. */
+  function upgrade(u) {
+    const st = S.st, type = A.isShip(u) ? A.upgradeOf(u.type) : u.type === 'tower' && 'laser';
+    if (!type) return null;
+    if (A.isShip(u)) return A.berths(st, st.cur, type).includes(u.e) ? { cost: A.SHIPS[type].cost, act: { t: 'launch', type, e: u.e } } : null;
+    return A.sites(st, st.cur, type).includes(u.tile) ? { cost: A.STRUCTS[type].cost, act: { t: 'build', type, at: u.tile } } : null;
   }
 
   function unitPanel(m) {
@@ -864,9 +869,8 @@
       if (A.canScrap(st, u)) buttons.push(`<button class="btn small" data-do="scrap">${T('takeDown')}${amounts(A.salvage(u))}</button>`);
       else if (u.type !== 'harvester' && u.type !== 'rig' && !A.targets(st, u).length) note += ' ' + T('tendNote');
     }
-    // Skiffs in harbor can be made into Engineers.
-    for (const to of acting && ship ? A.SHIP_TYPES : []) if (A.SHIPS[to].from === u.type && A.berths(st, st.cur, to).includes(u.e))
-      buttons.push(`<button class="btn small" data-do="refit" data-to="${to}" ${A.canPay(st, st.cur, A.SHIPS[to].cost) ? '' : 'disabled'}>${T('refit', { x: T(to) })}${amounts(A.SHIPS[to].cost)}</button>`);
+    const to = mine && upgrade(u);
+    if (to) buttons.unshift(`<button class="btn small" data-do="upgrade" ${A.canPay(st, st.cur, to.cost) ? '' : 'disabled'}>${T('upgrade', { x: T(to.act.type) })}${amounts(to.cost)}</button>`);
     if (acting && ship) note = X.shots && !u.shots ? T('hasFired') : A.targets(st, u).length ? T('tapTarget') : R.ui.blocked.length ? T('masked') : X.weapon ? T('noTargets') : note;
     if (acting && R.ui.watched.size) note += `<br><span class="bad">${T('watched')}</span>`;
     if (ship && X.under && mine) facts.push(u.up ? `<b class="warn">${T('surfaced')}</b>` : T('unseen'));
@@ -930,7 +934,7 @@
     if (b.dataset.do === 'fire') fire();
     if (b.dataset.do === 'mode') act({ t: 'mode', id: S.mode.id });
     if (b.dataset.do === 'scrap') act({ t: 'scrap', id: S.mode.id });
-    if (b.dataset.do === 'refit') act({ t: 'launch', type: b.dataset.to, e: A.find(S.st, S.mode.id).e });
+    if (b.dataset.do === 'upgrade') act(upgrade(A.find(S.st, S.mode.id)).act);
   };
   const fire = () => act({ t: 'attack', ship: S.mode.id, target: S.mode.aim });
 
@@ -1104,7 +1108,9 @@
     open((c) => {
       c.className = 'wide help';
       const item = (kind, type, meta) => `<div class="item"><img class="pic" src="${A.thumb(kind, type, 0, 58)}" alt=""><div><b>${T(type)}</b>${priceTag((kind === 'ship' ? A.SHIPS : A.STRUCTS)[type].cost)}<div class="meta">${meta.filter(Boolean).map((m) => `<span>${m}</span>`).join('')}</div><p>${describe(type)}</p></div></div>`;
-      const cols = [...A.SHIP_TYPES, ...A.KINDS], sample = { harbor: 'harbor', tower: 'tower', works: 'factory' };
+      // Upgraded ships that deal and take the same as before need no line of their own.
+      const same = (t) => { const { from } = A.SHIPS[t]; return from && A.SHIP_TYPES.every((o) => A.SHIPS[o].dmg[t] === A.SHIPS[o].dmg[from]); };
+      const cols = [...A.SHIP_TYPES.filter((t) => !same(t)), ...A.KINDS], sample = { harbor: 'harbor', tower: 'tower', works: 'factory' };
       const step = (parts) => `<div class="step">${parts.map((p) => (typeof p === 'number' ? `<span>${resImg(p)}</span>` : p.length === 1 ? `<i>${p}</i>` : `<span><img src="${A.thumb('struct', p, 0, 58)}" alt="${T(p)}"></span>`)).join('')}</div>`;
       const reach = (s) => T('range', { n: s.min > 1 ? s.min + '–' + s.range : s.range }) + (s.far ? ` (${T('reachFar', { n: s.far })})` : '');
       c.innerHTML = `<h2>${T('howto')}</h2>
@@ -1116,12 +1122,12 @@
         <h3>${T('h_kelp')}</h3><p>${T('h_kelp1')}</p>
         <h3>${T('h_build')}</h3><p>${T('h_build1')}</p><p>${T('h_build2')}</p><p>${T('h_guns')}</p>
         <div class="list">${A.STRUCT_TYPES.map((t) => item('struct', t, [T('hull') + ' ' + A.STRUCTS[t].hp])).join('')}</div>
-        <h3>${T('h_ships')}</h3><p>${T('h_ships1')}</p><p>${T('h_sub', { n: A.SHIPS.sentinel.sonar, m: A.STRUCTS.harbor.sonar })}</p><p>${T('h_ships2', { n: A.STRUCTS.harbor.heals })}</p>
-        <div class="list">${A.SHIP_TYPES.map((t) => { const s = A.SHIPS[t]; return item('ship', t, [T('hull') + ' ' + s.hp, T('move') + ' ' + s.move, s.weapon ? reach(s) : s.shots && T('jobs', { n: s.shots, m: s.shots }), T('eats', { n: s.eats })]); }).join('')}</div>
+        <h3>${T('h_ships')}</h3><p>${T('h_ships1')}</p><p>${T('h_sub', { n: A.SHIPS.sentinel.sonar, m: A.STRUCTS.harbor.sonar })}</p><p>${T('h_ships2', { n: A.STRUCTS.harbor.heals })}</p><p>${T('h_up')}</p>
+        <div class="list">${A.SHIP_TYPES.map((t) => { const s = A.SHIPS[t]; return item('ship', t, [s.from && T('madeOf', { x: T(s.from) }), T('hull') + ' ' + s.hp, T('move') + ' ' + s.move, s.weapon ? reach(s) : s.shots && T('jobs', { n: s.shots, m: s.shots }), T('eats', { n: s.eats })]); }).join('')}</div>
         <h3>${T('h_water')}</h3><p>${T('h_water1')}</p><p>${T('h_block')}</p>
         <h3>${T('h_dmg')}</h3>
         <table class="dmg"><tr><th></th>${cols.map((t) => `<th><img src="${sample[t] ? A.thumb('struct', sample[t], 1) : A.thumb('ship', t, 1)}" alt="${T({ harbor: 'harbor', tower: 'kTower', works: 'kWorks' }[t] || t)}"></th>`).join('')}</tr>
-        ${A.SHIP_TYPES.filter((a) => A.SHIPS[a].weapon).map((a) => `<tr><td><img src="${A.thumb('ship', a, 0)}" alt="${T(a)}"></td>${cols.map((b) => { const n = A.SHIPS[a].dmg[b]; return `<td class="${n >= 5 ? 'hi' : n <= 1 ? 'lo' : ''}">${n}</td>`; }).join('')}</tr>`).join('')}</table><p>${T('h_dmg1')}</p>
+        ${A.SHIP_TYPES.filter((a) => A.SHIPS[a].weapon && !same(a)).map((a) => `<tr><td><img src="${A.thumb('ship', a, 0)}" alt="${T(a)}"></td>${cols.map((b) => { const n = A.SHIPS[a].dmg[b]; return `<td class="${n >= 5 ? 'hi' : n <= 1 ? 'lo' : ''}">${n}</td>`; }).join('')}</tr>`).join('')}</table><p>${T('h_dmg1')}</p>
         <h3>${T('h_link')}</h3><p>${T('h_link1')}</p><p>${T('h_link2')}</p>
         <h3>${T('h_keys')}</h3><p>${T('h_keys1')}</p>
         <button class="btn go closer" data-do="close">${T('close')}</button>`;

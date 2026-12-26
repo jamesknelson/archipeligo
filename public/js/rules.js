@@ -16,14 +16,16 @@
   //   far     range when a friendly spotter is within A.SPOT edges of the target
   //   arcs    fires over mountains
   //   builds  can build and take apart; every job takes one of its shots
-  //   from    not launched, but made out of one of these beside a harbor
-  // dmg is keyed by ship type, or by the class of a structure.
+  //   from    not launched, but upgraded from one of these beside a harbor
+  // dmg is keyed by ship type, or by the class of a structure. An upgraded ship
+  // deals and takes what it did before, unless something else is written here.
   A.SHIPS = {
     skiff:      { cost: [0, 2, 0, 0, 0], eats: 1, hp: 4, move: 5, range: 1, min: 1, shots: 1, weapon: 'scrapgun', builds: true,
                   dmg: { skiff: 2, engineer: 2, gunboat: 1, support: 2, manta: 1, sentinel: 1, disrupter: 2, mothership: 1, leviathan: 1, harbor: 1, tower: 1, works: 1 } },
     engineer:   { cost: [0, 3, 2, 2, 0], from: 'skiff', eats: 1, hp: 5, move: 3, range: 0, min: 1, shots: 2, weapon: null, builds: true, dmg: {} },
     gunboat:    { cost: [0, 5, 0, 0, 0], eats: 2, hp: 8, move: 3, range: 2, min: 1, shots: 1, weapon: 'cannon',
                   dmg: { skiff: 4, engineer: 4, gunboat: 3, support: 3, manta: 3, sentinel: 2, disrupter: 4, mothership: 2, leviathan: 1, harbor: 2, tower: 1, works: 2 } },
+    ironclad:   { cost: [0, 8, 0, 1, 0], from: 'gunboat', eats: 2, hp: 15, move: 2, range: 2, min: 1, shots: 1, weapon: 'cannon' },
     support:    { cost: [0, 3, 2, 1, 0], eats: 1, hp: 8, move: 4, range: 0, min: 1, shots: 0, weapon: null, heals: 2, reach: 2, dmg: {} },
     manta:      { cost: [0, 3, 3, 2, 0], eats: 1, hp: 6, move: 3, range: 2, min: 1, shots: 1, weapon: 'torpedo', under: true, sonar: 3, sea: true,
                   dmg: { skiff: 2, engineer: 4, gunboat: 4, support: 4, manta: 3, sentinel: 2, disrupter: 2, mothership: 6, leviathan: 6, harbor: 3, tower: 3, works: 4 } },
@@ -37,6 +39,16 @@
                   dmg: { skiff: 4, engineer: 6, gunboat: 7, support: 6, manta: 3, sentinel: 5, disrupter: 4, mothership: 6, leviathan: 5, harbor: 6, tower: 5, works: 5 } },
   };
   A.SHIP_TYPES = Object.keys(A.SHIPS);
+  for (const t of A.SHIP_TYPES) {
+    const { from } = A.SHIPS[t];
+    if (!from) continue;
+    A.SHIPS[t].dmg ||= A.SHIPS[from].dmg;
+    for (const o of A.SHIP_TYPES) if (A.SHIPS[o].dmg?.[from]) A.SHIPS[o].dmg[t] ??= A.SHIPS[o].dmg[from];
+  }
+  /** What a ship of this type can be upgraded to, if anything. */
+  A.upgradeOf = (type) => A.SHIP_TYPES.find((t) => A.SHIPS[t].from === type);
+  /** Everything that went into it. */
+  A.spent = (u) => { const X = A.spec(u); return X.from ? X.cost.map((c, r) => c + A.SHIPS[X.from].cost[r]) : X.cost; };
   A.SPOT = 3;
 
   // "hit" is what a tower does to any ship, "land" what it does to any building,
@@ -320,7 +332,7 @@
   };
   /** Can this be taken apart? Harbors never can. */
   A.canScrap = (st, s) => s.type !== 'harbor' && A.tended(st, s);
-  A.salvage = (u) => A.spec(u).cost.map((c) => Math.floor(c / 2));
+  A.salvage = (u) => A.spent(u).map((c) => Math.floor(c / 2));
 
   /** Edges beside a harbor where a ship can be launched, or where one lies that can be turned into it. */
   A.berths = function (st, p, type) {
