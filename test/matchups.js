@@ -1,7 +1,7 @@
 // Duels, one ship against one: value destroyed minus value lost, trading blows
 // until one side is gone, averaged over who shoots first.
 import A from './load.js';
-const TYPES = A.SHIP_TYPES.filter((t) => A.SHIPS[t].shots), price = (t) => A.price(A.SHIPS[t].cost);
+const TYPES = A.SHIP_TYPES.filter((t) => A.SHIPS[t].weapon), price = (t) => A.price(A.SHIPS[t].cost);
 function duel(a, b) {
   let net = 0;
   for (const first of [0, 1]) {

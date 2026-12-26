@@ -2,7 +2,7 @@
 
 A turn-based naval strategy game among the ruins of a drowned world, for 2–4 players: people sharing one device, computer players, or a mix. English and Japanese, chosen per player. Destroy every enemy harbor to win.
 
-The climb: scrap builds oil rigs, scrap and oil run factories that make nanites, nanites and oil run concentrators that make uranium. Each step unlocks stronger ships. Factories and concentrators speed up the longer they run, and every hit sets them back.
+The climb: scrap builds oil rigs, scrap and oil run factories that make nanites, nanites turn a Skiff into an Engineer, and Engineers build concentrators that make uranium. Each step unlocks stronger ships. Laser towers come last: they need uranium and an Engineer. Factories and concentrators speed up the longer they run, and every hit sets them back.
 
 ## Run it
 
@@ -42,8 +42,17 @@ There is no server. A link carries the game as it stood when the next player las
 - Shared links have a dot after every 100 characters. Without them, Apple's Messages cuts a link in two when more than 301 letters and digits come in a row. The dots are dropped when a link is opened.
 - Only the seed of the map is sent, so the map generator must give the same result in every browser. A test guards this.
 - After a change to costs or stats, games in progress carry on; moves that are no longer legal are left out of the replay.
-- After a change to the map generator, or to the layout in `link.js` (raise `FORMAT` when you do that), old links stop opening.
+- After a change to the map generator, or to the layout in `link.js` (change the `FORMAT` letter when you do that), old links stop opening unless `link.js` can still read the old layout, as it does for links that start with `b`.
 - Links that start with `a` belong to the first edition and are sent on to `public/v1/`. That folder keeps its saves under `archipeligo.save` and `archipeligo.links`; the current game uses `archipeligo.game` and `archipeligo.rounds`. Once nobody has an old game left, the folder can go, along with the lines in `main.js` that point to it.
+
+## The computer player
+
+It plays by the same rules as everybody else: no extra income, and it cannot see a hidden Manta. The numbers it judges by are in `W` at the top of `public/js/ai.js`; they came from letting versions of it play each other thousands of times. The top level, "Merciless", also thinks ahead: it drafts a turn in several styles, plays each one forward through the other players' answers on a copy of the game, and takes the one that turns out best. The others do not look ahead, and the lower ones make mistakes on purpose (`LEVELS`).
+
+After a change to costs or stats, check that it still copes with `npm run simulate`. To see whether a change to `ai.js` made it stronger, let it play the version from git:
+
+    npm run duel -- HEAD            # Fierce, working copy against the last commit
+    npm run duel -- HEAD 1 2        # Normal now against Fierce back then
 
 ## Check it
 

@@ -4,7 +4,8 @@
  */
 (function () {
   const A = globalThis.Archi;
-  const INK = '#0c0e10', STEEL = '#7c8583', DARK = '#3c4446', RUST = '#8a4b2b', CONCRETE = '#a19a88', LAMP = '#ffd27a', GLOW = '#c6ff3d', NANO = '#ff8fc4', WATER = '#245856';
+  const INK = '#0c0e10', STEEL = '#7c8583', DARK = '#3c4446', RUST = '#8a4b2b', CONCRETE = '#a19a88', LAMP = '#ffd27a', GLOW = '#c6ff3d', NANO = '#ff8fc4', WATER = '#245856', ROCK = '#575049';
+  A.ROCK = ROCK;
   A.INK = INK;
   A.COLORS = [
     { main: '#dc5532', dark: '#8a2d1d', light: '#f29a76' },
@@ -52,6 +53,20 @@
       shape(c, k.main, poly(17, 0, 8, -6, -11, -6, -11, 6, 8, 6));
       shape(c, DARK, box(-18, -3, 8, 6)); shape(c, LAMP, disc(9, 0, 2.2), 1.2);
       patch(c, -6, -3, 7, 6, k.dark);
+    },
+    // A work platform on two floats: a vat of nanites, and an arm reaching out ahead.
+    engineer(c, k, t) {
+      shape(c, STEEL, box(-20, -13, 33, 7, 3.5)); shape(c, STEEL, box(-20, 6, 33, 7, 3.5));
+      shape(c, k.main, box(-17, -8.5, 27, 17, 2));
+      shape(c, '#e5b32f', box(4, -8.5, 6, 17, 1), 1.6);
+      for (const y of [-6.5, -1.5, 3.5]) shape(c, INK, poly(4, y + 3, 10, y, 10, y + 2.4, 4, y + 5.4), 0);
+      halo(c, -10, 0, 13, NANO, 0.3 + 0.12 * Math.sin(t * 2.4));
+      shape(c, DARK, disc(-10, 0, 5.4)); shape(c, NANO, disc(-10, 0, 3), 1.2);
+      c.save(); c.translate(1, 0); c.rotate(Math.sin(t * 0.8) * 0.16);
+      shape(c, null, line(0, 0, 13, -6, 24, 0), 5.4); shape(c, null, line(0, 0, 13, -6, 24, 0), 2.4, '#e5b32f');
+      shape(c, null, line(28, -4, 24, 0, 28, 4), 4.4); shape(c, null, line(28, -4, 24, 0, 28, 4), 1.6, CONCRETE);
+      shape(c, STEEL, disc(13, -6, 2.2), 1.4); shape(c, k.dark, disc(0, 0, 4.4));
+      c.restore();
     },
     // Gunboat with a twin autocannon.
     gunboat(c, k) {
@@ -230,13 +245,18 @@
       shape(c, null, line(-16, -19, -16, -25, -8, -25), 3); shape(c, null, line(16, -19, 16, -25, 8, -25), 3);
       shape(c, k.main, box(-9, 0, 18, 6, 2));
     },
+    // Three torpedo tubes on a turntable, with a spare on the rack.
     tower(c, k, t) {
-      pad(c, k, 21);
-      shape(c, CONCRETE, poly(-12, 4, -8, -17, 8, -17, 12, 4)); shape(c, k.main, poly(-9.8, -8, -8.8, -13, 8.8, -13, 9.8, -8), 1.6);
-      shape(c, INK, box(-3, -4, 6, 8), 0);
-      c.save(); c.translate(0, -23); c.rotate(Math.sin(t * 0.5) * 0.14);
-      shape(c, DARK, box(4, -4.5, 21, 3.4), 1.6); shape(c, DARK, box(4, 1, 21, 3.4), 1.6);
-      shape(c, k.main, poly(-12, 7, -11, -5, -4, -9, 7, -8, 10, 7)); shape(c, LAMP, box(-1, -4, 6, 3), 1.2);
+      pad(c, k, 24);
+      shape(c, INK, disc(0, 2, 17, 9)); shape(c, STEEL, disc(0, -1, 17, 9)); shape(c, k.dark, disc(0, -2, 12, 6), 1.6);
+      shape(c, CONCRETE, poly(-17, -3, -15, -15, -5, -15, -3, -3)); shape(c, LAMP, box(-13.5, -11, 7, 3), 1.2);
+      c.save(); c.translate(1, -9); c.rotate(Math.sin(t * 0.5) * 0.12 - 0.16);
+      for (const y of [-11, -4, 3]) {
+        shape(c, '#d98f4e', disc(21, y + 3, 5, 2.9), 1.8);
+        shape(c, y === -4 ? k.main : STEEL, box(-9, y, 28, 6.4, 2.6), 2);
+        shape(c, INK, box(15, y + 0.6, 3, 5.2, 1), 0);
+      }
+      shape(c, k.main, box(-4, -12.5, 6, 23, 2), 2);
       c.restore();
     },
     // Pylon with a burning lens.
@@ -325,19 +345,40 @@
   ];
   A.drawUnit = (c, r, t, sea, i) => UNITS[r](c, t, sea, i);
 
+  /** The peaks of a mountain tile, as [x, y of the foot, height, half width]:
+   *  one summit between two shoulders, and foothills down to the shore. */
+  A.massif = function (rnd) {
+    const j = (n) => (rnd() - 0.5) * 2 * n, side = rnd() < 0.5 ? -1 : 1;
+    return [
+      [side * 4 + j(4), 16, 57 + j(3), 41], [side * -27 + j(3), 17, 38 + j(5), 27], [side * 29 + j(3), 20, 46 + j(5), 28],
+      [side * 12 + j(4), 32, 32 + j(4), 25], [side * -16 + j(4), 35, 27 + j(4), 25], [side * -37 + j(3), 28, 19 + j(3), 18], [side * 37 + j(2), 32, 20 + j(3), 18], [j(9), 45, 17 + j(3), 22],
+    ];
+  };
+  /** Lit from the left. Slopes and outlines fade out towards the foot, so that
+   *  a peak grows out of the ground instead of standing on it. */
+  A.drawPeak = function (c, [x, foot, h, w], rnd) {
+    const top = foot - h, X = (k) => x + k * w, Y = (k) => top + k * h, r = Array.from({ length: 5 }, rnd), big = h > 34;
+    const down = (a, b, from) => { const g = c.createLinearGradient(0, top, 0, foot); g.addColorStop(from, a); g.addColorStop(1, b); return g; };
+    const trace = (pts) => { c.beginPath(); for (const p of pts) c.lineTo(...p); }, area = (pts, col) => { trace(pts); c.closePath(); c.fillStyle = col; c.fill(); };
+    const left = [[X(-0.24 - r[0] * 0.1), Y(0.3)], [X(-0.42 - r[1] * 0.12), Y(0.46)], [X(-1), foot]], right = [[X(0.2 + r[2] * 0.1), Y(0.24)], [X(0.46 + r[3] * 0.12), Y(0.52)], [X(1), foot]];
+    const spine = [[x, top], [X(0.1), Y(0.22)], [X(-0.06), Y(0.42)], [X(0.16), Y(0.68)], [X(0.06), foot]], tip = [x, top];
+    area([tip, ...left, ...[...spine].reverse()], down('#928c80', ROCK, 0.35));
+    area([tip, ...right, ...[...spine].reverse()], down('#413f3d', ROCK, 0.45));
+    if (big) {
+      // Ash lies on the summit.
+      const z = 0.27 + r[4] * 0.06, a = left[0], b = right[0], on = (q, k) => [x + (q[0] - x) * k, top + (q[1] - top) * k];
+      area([tip, on(a, z / 0.3), [X(-0.14), Y(z - 0.06)], [X(-0.07), Y(z + 0.08)], [X(0.02), Y(z - 0.03)], [X(0.1), Y(0.22)]], '#dcd6c2');
+      area([tip, [X(0.1), Y(0.22)], [X(0.11), Y(z + 0.04)], [X(0.17), Y(z - 0.05)], on(b, 0.92)], '#98968a');
+    }
+    c.lineJoin = c.lineCap = 'round'; c.strokeStyle = down(INK, 'rgba(12,14,16,0)', 0.5); c.lineWidth = big ? 2.6 : 2;
+    trace([...[...left].reverse(), tip, ...right]); c.stroke();
+    c.lineWidth = 1.3; trace(spine.slice(1, 4)); c.stroke();
+    if (big) { trace([[X(-0.36), Y(0.6)], [X(-0.3), Y(0.72)], [X(-0.4), Y(0.86)]]); c.stroke(); }
+  };
+
   const deadTree = (c, x, y, s) => { c.save(); c.translate(x, y); c.scale(s, s); shape(c, null, line(0, 5, 0, -10, -6, -17), 3); shape(c, null, line(0, -6, 6, -13), 2.2); shape(c, null, line(-3, -13, -1, -20), 1.8); c.restore(); };
   A.scenery = function (c, tile, rnd) {
-    if (tile.mount) {
-      const crag = (x, y, s) => {
-        c.save(); c.translate(x, y); c.scale(s, s);
-        shape(c, '#6b6f72', poly(-38, 20, -27, -4, -18, -10, -7, -37, 4, -27, 12, -31, 24, -4, 31, 1, 39, 20), 3);
-        shape(c, '#3e4246', poly(-7, -37, 4, -27, 12, -31, 24, -4, 31, 1, 39, 20, 7, 20, 11, 2, 2, -10), 0);
-        shape(c, '#c3c2b6', poly(-14, -19, -7, -37, 4, -27, 12, -31, 16, -22, 9, -23, 4, -17, -2, -24, -8, -15), 1.8);
-        shape(c, null, line(-20, 12, -15, 0, -18, -5), 1.6); c.restore();
-      };
-      crag(-14, -14, 0.62); crag(3, -3, 0.98);
-      return;
-    }
+    if (tile.mount) return;
     // Cracks everywhere, rubble round the ruins, dead trees elsewhere.
     for (let i = 0; i < 3; i++) {
       let x = (rnd() - 0.5) * 60, y = (rnd() - 0.5) * 56; const p = [x, y];
@@ -358,8 +399,8 @@
     const c = cv.getContext('2d');
     c.scale((size * 2) / 64, (size * 2) / 64);
     c.translate(32, 32);
-    if (kind === 'ship') { const z = { skiff: 1.45, gunboat: 1.15, support: 1.2, manta: 1.15, sentinel: 1.12, disrupter: 1.1 }[type] || 0.95; c.rotate(-0.5); c.scale(z, z); if (type === 'manta') c.translate(4, 0); A.drawShip(c, type, p); }
-    else if (kind === 'struct') { const [y, z] = { harbor: [1, 0.64], harvester: [9, 1.3], rig: [16, 1.02], factory: [12, 1.02], concentrator: [11, 1.02], tower: [15, 1.25], laser: [18, 1.02], locks: [0, 1.5] }[type]; c.translate(type === 'harbor' ? -4 : 0, y); c.scale(z, z); A.drawStruct(c, type, p); }
+    if (kind === 'ship') { const z = { skiff: 1.45, engineer: 1.2, gunboat: 1.15, support: 1.2, manta: 1.15, sentinel: 1.12, disrupter: 1.1 }[type] || 0.95; c.rotate(-0.5); c.scale(z, z); if (type === 'manta') c.translate(4, 0); A.drawShip(c, type, p); }
+    else if (kind === 'struct') { const [y, z] = { harbor: [1, 0.64], harvester: [9, 1.3], rig: [16, 1.02], factory: [12, 1.02], concentrator: [11, 1.02], tower: [7, 1.18], laser: [18, 1.02], locks: [0, 1.5] }[type]; c.translate(type === 'harbor' ? -4 : 0, y); c.scale(z, z); A.drawStruct(c, type, p); }
     else if (kind === 'res') { c.scale(2.3, 2.3); A.drawToken(c, type); }
     else if (kind === 'emblem') { shape(c, A.COLORS[p].main, disc(0, 0, 27), 5); A.emblem(c, p, 0, p === 1 ? 2 : 0, 11); }
     const url = cv.toDataURL();

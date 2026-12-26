@@ -10,7 +10,7 @@ const plain = (o) => JSON.parse(JSON.stringify(o));
 function relay(seed, R, n, each, limit = 110) {
   const rnd = A.rng(seed), id = A.link.newId();
   const names = ['James', 'ゆきさん', '', '🐙🐙🐙'];
-  const first = A.newGame({ seed, R, players: Array.from({ length: n }, (_, i) => ({ kind: i === 3 ? 'ai' : 'human', level: 2, name: names[i], lang: i % 2 ? 'ja' : 'en' })) });
+  const first = A.newGame({ seed, R, players: Array.from({ length: n }, (_, i) => ({ kind: i === 3 ? 'ai' : 'human', level: 1, name: names[i], lang: i % 2 ? 'ja' : 'en' })) });
   let code = A.link.pack({ id, base: first, log: [] }, first), seq = -1;
   for (;;) {
     const g = A.link.unpack(code), st = g.final, me = st.cur, log = [...g.log], mem = A.ai.memory();
@@ -35,7 +35,7 @@ function relay(seed, R, n, each, limit = 110) {
 test('games survive being passed by link', () => {
   let longest = 0, done = 0;
   for (const [R, n, games] of [[4, 2, 5], [5, 3, 2], [5, 4, 2], [7, 4, 1]])
-    for (let g = 0; g < games; g++) done += relay(100 + g * 17 + n, R, n, (c) => { longest = Math.max(longest, c.length); assert.match(c, /^b[\w-]+z$/); }).winner >= 0;
+    for (let g = 0; g < games; g++) done += relay(100 + g * 17 + n, R, n, (c) => { longest = Math.max(longest, c.length); assert.match(c, /^c[\w-]+z$/); }).winner >= 0;
   assert(done >= 8, 'most games finish: ' + done);
   assert(longest < 3000, 'links stay short: ' + longest);
 });
@@ -71,6 +71,18 @@ test('a game survives a change to the rules', () => {
     assert.equal(g.final.cur, 0);
   } finally { A.SHIPS.skiff.cost = was; }
   assert(!A.link.unpack(code).changed);
+});
+
+// Made by the version before Engineers: round 13, blue's turn played back.
+const OLD = 'b8hyAAABjAAAAE0unayKyAQLj-EYAhoLW00xABcYXCAEhN7SQfBAOgoEAKDYFUiz4MoOw4gARLSGgiqjNBkrIADTUQAFIgqIIxJDQZYiAAyLkAZCEFmBQs2IiKQiMyGRowyMkERlw0Q6GRkwiMiGiHgiNqIRiA2ZJYjMhoJjoQGRnAkMsIFpQyMeGRmgwsSGRigoPbARGgoETTpmgESsYnxLDmWQwpBdrK8lUThGiGNM0KCdsM9IEDSIgJE7fjZAz';
+test('links from before there were Engineers still open', () => {
+  const g = A.link.unpack(OLD), st = g.final, kinds = (l) => l.map((u) => u.type).sort().join();
+  assert.equal(g.id, 99); assert.equal(st.round, 14); assert.equal(st.cur, 0); assert.equal(st.players[0].name, 'Aki');
+  assert.equal(kinds(g.base.ships), 'disrupter,gunboat,gunboat,gunboat,gunboat,gunboat,gunboat,manta,sentinel,skiff,skiff,skiff,support');
+  assert(g.base.structs.some((s) => s.type === 'concentrator'));
+  // It goes on as a link of today's.
+  const next = A.link.unpack(A.link.pack({ id: 99, base: g.base, log: g.log }, st));
+  assert(!next.changed); assert.deepStrictEqual(plain(next.final), plain(st));
 });
 
 test('shared links have no run of characters long enough for Messages to cut', () => {

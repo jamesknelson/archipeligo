@@ -183,6 +183,7 @@
       }
     }
     G.vdist = (a, b) => dist[a * N + b];
+    G.ends = edges.map((e) => [e.a, e.b]);
     G.sight = new Map();
     return G;
   }

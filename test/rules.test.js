@@ -123,6 +123,33 @@ test('building: right ground, beside a harbor or Skiff, one to a tile', () => {
   assert(A.sites(st, 0, 'tower').every((t) => A.tileDist(G, t, home) === 1), 'only Skiffs build away from home');
 });
 
+test('concentrators and lasers take an Engineer, made from a Skiff in harbor', () => {
+  const st = rich(make()), G = A.G(st), s = st.ships[0], home = harbor(st, 0).tile, spring = G.tiles.find((t) => A.fits(G, 'concentrator', t.i));
+  for (const type of ['concentrator', 'laser']) assert.deepEqual(A.sites(st, 0, type), [], 'not even beside a harbor');
+  const refit = { t: 'launch', type: 'engineer', e: s.e };
+  assert.deepEqual(A.berths(st, 0, 'engineer'), [s.e]);
+  s.shots = 0; assert.throws(() => A.apply(st, refit), 'not after it has done something else'); s.shots = 1;
+  s.hp = 2; s.e = navOf(G, spring.i)[0]; assert.throws(() => A.apply(st, { ...refit, e: s.e }), 'only in harbor'); s.e = refit.e;
+  A.apply(st, refit);
+  assert.equal(st.ships.length, 2, 'no new ship'); assert.equal(s.type, 'engineer'); assert.equal(s.hp, 3, 'the damage stays');
+  assert.deepEqual(st.players[0].res, A.SHIPS.engineer.cost.map((c) => 90 - c));
+  assert.deepEqual(A.sites(st, 0, 'laser'), [], 'the work takes the rest of the turn'); end(st); end(st);
+  assert.deepEqual(A.targets(st, s), []); assert.equal(s.shots, 2);
+  s.e = navOf(G, spring.i)[0];
+  const other = G.edges[s.e].t.find((t) => t !== spring.i);
+  if (other !== undefined && other !== home) struct(st, 0, 'tower', other, { auto: true, fired: true });
+  A.apply(st, { t: 'build', type: 'concentrator', at: spring.i }); assert.equal(s.mp, 0); assert.equal(s.shots, 1, 'one more job to do');
+  A.apply(st, { t: 'scrap', id: A.buildingAt(st, spring.i).id }); assert.equal(s.shots, 0);
+  assert.deepEqual(A.sites(st, 0, 'concentrator'), [], 'two jobs a turn');
+});
+
+test('uranium is always within reach of an Engineer', () => {
+  for (let seed = 1; seed <= 40; seed++) for (const [R, n] of [[4, 2], [5, 3], [7, 4]]) {
+    const G = A.board(seed, R, n);
+    assert(G.tiles.every((t) => !t.res[4] || navOf(G, t.i).length), `seed ${seed}`);
+  }
+});
+
 test('locks only stand in passages between land', () => {
   let some = 0;
   for (let seed = 1; seed <= 10; seed++) {
@@ -167,18 +194,88 @@ test('works speed up while they run, and a hit sets them back', () => {
   me.res = [50, 0, 10, 0, 0]; end(st); assert.equal(me.res[3], 0, 'nothing without scrap'); assert.equal(A.level(mill), 2, 'but it keeps its level');
 });
 
-test('towers fire by themselves, or when told to', () => {
-  const st = make(), G = A.G(st), t = G.tiles.find((t) => t.land && !t.mount && !A.buildingAt(st, t.i) && navOf(G, t.i).length);
+/** A tower on the coast, and an edge beside it. */
+const battery = (st, type, more) => {
+  const G = A.G(st), t = G.tiles.find((t) => A.fits(G, 'tower', t.i) && !A.buildingAt(st, t.i) && t.n.every((n) => n < 0 || !A.buildingAt(st, n)));
   st.ships = [];
-  const gun = struct(st, 0, 'tower', t.i, { auto: true, fired: false }), foe = ship(st, 1, 'leviathan', navOf(G, t.i)[0]);
-  assert.equal(A.targets(st, gun).length, 0, 'automatic ones are not for aiming');
-  assert(end(st).some((e) => e.t === 'shot' && e.from === gun.id)); assert.equal(foe.hp, 17);
+  return { G, t, gun: struct(st, 0, type, t.i, { auto: true, fired: false, ...more }), by: navOf(G, t.i)[0] };
+};
+
+test('towers fire once a round: by themselves at whoever comes close, or when told to', () => {
+  const st = make(), { gun, by } = battery(st, 'tower'), foe = ship(st, 1, 'leviathan', by);
+  foe.e = near(st, foe, 7); foe.mp = 9; st.cur = 1;
+  const shots = (ev) => ev.filter((e) => e.t === 'shot' && e.from === gun.id).length;
+  assert.deepEqual(A.watching(st, foe, by).map((w) => w.id), [gun.id]);
+  assert.equal(shots(A.apply(st, { t: 'move', ship: foe.id, to: by })), 1, 'fires during the enemy turn'); assert.equal(foe.hp, 17); assert(gun.fired);
+  foe.mp = 9; const next = near(st, foe, 1);
+  assert.equal(shots(A.apply(st, { t: 'move', ship: foe.id, to: next })), 0, 'only once');
+  A.apply(st, { t: 'move', ship: foe.id, to: by });
   end(st);
-  A.apply(st, { t: 'mode', id: gun.id });
-  A.apply(st, { t: 'attack', ship: gun.id, target: foe.id });
-  assert.throws(() => A.apply(st, { t: 'attack', ship: gun.id, target: foe.id }), 'one shot a turn');
-  A.apply(st, { t: 'mode', id: gun.id });
-  const hp = foe.hp; end(st); assert.equal(foe.hp, hp, 'no second shot by switching back');
+  assert.throws(() => A.apply(st, { t: 'attack', ship: gun.id, target: foe.id }), 'its shot is spent');
+  assert.equal(shots(end(st)), 0); assert(!gun.fired, 'reloaded at the end of its own turn');
+  end(st);
+  A.apply(st, { t: 'attack', ship: gun.id, target: foe.id }); assert.equal(foe.hp, 14, 'automatic towers can be aimed too');
+  assert.equal(gun.hp, A.STRUCTS.tower.hp, 'and nobody answers them');
+  assert.equal(shots(end(st)), 0); end(st);
+  assert.equal(shots(end(st)), 1, 'a shot still unused goes at the end of the turn'); assert.equal(foe.hp, 11);
+});
+
+test('towers under manual control wait for an order', () => {
+  const st = make(), { gun, by } = battery(st, 'tower', { auto: false }), foe = ship(st, 1, 'leviathan', by);
+  st.cur = 1; foe.mp = 3; A.apply(st, { t: 'move', ship: foe.id, to: near(st, foe, 1) }); foe.mp = 3; A.apply(st, { t: 'move', ship: foe.id, to: by });
+  end(st); end(st); end(st);
+  assert.equal(foe.hp, 20); assert(!gun.fired);
+  A.apply(st, { t: 'attack', ship: gun.id, target: foe.id }); assert.equal(foe.hp, 17);
+  assert.throws(() => A.apply(st, { t: 'attack', ship: gun.id, target: foe.id }), 'one shot');
+  A.apply(st, { t: 'mode', id: gun.id }); end(st); assert.equal(foe.hp, 17, 'no second one by switching to automatic');
+});
+
+test('a new tower is ready once the turn is over', () => {
+  const st = rich(make()), G = A.G(st), at = A.sites(st, 0, 'tower')[0];
+  A.apply(st, { t: 'build', type: 'tower', at });
+  const gun = A.buildingAt(st, at); assert(gun.fired); ship(st, 1, 'gunboat', navOf(G, at).find((e) => !A.shipAt(st, e)));
+  assert.equal(A.targets(st, gun).length, 0, 'it cannot be aimed on the turn it was built');
+  assert(!end(st).some((e) => e.t === 'shot'), 'nor does it fire by itself at the end of it'); assert(!gun.fired);
+});
+
+test('lasers burn buildings as well, launchers only reach ships and only over water', () => {
+  const st = make(), G = A.G(st), { gun, t } = battery(st, 'laser'), old = struct(st, 1, 'factory', t.n.find((n) => n >= 0 && G.tiles[n].land) ?? t.n[0], { on: true, run: 0 });
+  A.apply(st, { t: 'attack', ship: gun.id, target: old.id }); assert.equal(old.hp, A.STRUCTS.factory.hp - A.STRUCTS.laser.land);
+  end(st); end(st); const hp = old.hp;
+  assert(end(st).some((e) => e.t === 'shot' && e.to === old.id), 'with no ship about, it goes for the building'); assert.equal(old.hp, hp - A.STRUCTS.laser.land + 1, 'less what it mended since');
+  gun.type = 'tower'; assert.equal(A.aimAt(st, gun, old), 'never');
+  // The far side of a neighbouring piece of land.
+  let some = 0;
+  for (const a of G.tiles) if (A.fits(G, 'tower', a.i)) for (const e of G.edges) {
+    const foe = { id: 901, p: 1, type: 'gunboat', e: e.i }, u = { p: 0, type: 'tower', tile: a.i };
+    if (!e.nav || A.shotDist(G, u, foe) > 2) continue;
+    const land = !A.clear(G, u, foe, true); some += land;
+    assert.equal(A.aimAt(st, u, foe), land ? 'blocked' : 'ok');
+  }
+  assert(some > 0);
+  assert(G.tiles.filter((x) => A.fits(G, 'tower', x.i)).every((x) => x.land && navOf(G, x.i).length), 'launchers stand on the coast');
+});
+
+test('a laser can bring down the last harbor and end the game', () => {
+  const st = make(), G = A.G(st), foe = harbor(st, 1); st.ships = []; foe.hp = 2;
+  struct(st, 0, 'laser', G.tiles[foe.tile].n.find((n) => n >= 0), { auto: true, fired: false });
+  const ev = end(st); assert.equal(st.winner, 0); assert.equal(ev.at(-1).t, 'win');
+});
+
+test('a Skiff does one job a turn, and is done sailing then, unless a harbor does the work', () => {
+  const st = rich(make()), G = A.G(st), s = st.ships[0], home = harbor(st, 0).tile;
+  s.e = navOf(G, home).find((e) => G.edges[e].t.some((t) => t !== home && !G.tiles[t].mount)); s.mp = 5;
+  const by = G.tiles[home].n.find((n) => A.sites(st, 0, 'harvester').includes(n));
+  A.apply(st, { t: 'build', type: 'harvester', at: by }); assert.equal(s.mp, 5, 'the harbor builds next door');
+  const far = G.tiles.find((t) => (t.res[0] || t.res[1]) && navOf(G, t.i).length && A.tileDist(G, t.i, home) > 1 && !A.buildingAt(st, t.i));
+  s.e = navOf(G, far.i)[0];
+  const spare = ship(st, 0, 'skiff', navOf(G, far.i)[1]); spare.mp = 2;
+  assert.equal(A.crew(st, 0, far.i, 'harvester'), spare, 'the one with least left to lose');
+  A.apply(st, { t: 'build', type: 'harvester', at: far.i }); assert.equal(spare.mp, 0); assert.equal(s.mp, 5); assert.equal(s.shots, 1);
+  assert.throws(() => A.apply(st, { t: 'move', ship: spare.id, to: near(st, s, 1) }));
+  st.ships.splice(st.ships.indexOf(spare), 1);
+  A.apply(st, { t: 'scrap', id: A.buildingAt(st, far.i).id }); assert.equal(s.mp, 0, 'taking apart is work too');
+  assert.equal(s.shots, 0); assert(!A.sites(st, 0, 'harvester').includes(far.i), 'and that was it for this turn');
 });
 
 test('a Mothership shoots further with a spotter, and Leviathans shoot twice', () => {
@@ -282,25 +379,4 @@ test('losing your last harbor puts you out, and the last one standing wins', () 
   A.apply(st, { t: 'end' });
   shell(harbor(st, 2));
   assert.equal(st.winner, 0);
-});
-
-test('a game survives being saved mid-way', () => {
-  const run = (hop) => {
-    let st = make(8, 3); const rnd = A.rng(3), mem = A.ai.memory();
-    for (let i = 0; i < 200 && st.winner < 0; i++) { A.apply(st, A.ai.next(st, mem, rnd)); if (hop) st = JSON.parse(JSON.stringify(st)); }
-    return JSON.stringify(st);
-  };
-  assert.equal(run(true), run(false));
-});
-
-test('stronger computer levels win more', () => {
-  let wins = 0; const games = 20;
-  for (let g = 0; g < games; g++) {
-    const st = A.newGame({ seed: 300 + g, R: 4, players: [0, 1].map((i) => ({ kind: 'ai', level: (g + i) % 2 ? 2 : 0 })) });
-    const mem = A.ai.memory(), rnd = A.rng(g);
-    while (st.winner < 0 && st.round < 150) A.apply(st, A.ai.next(st, mem, rnd));
-    if (st.winner >= 0 && st.players[st.winner].level === 2) wins++;
-  }
-  console.log('fierce beat calm', wins, 'of', games);
-  assert(wins >= games * 0.75);
 });

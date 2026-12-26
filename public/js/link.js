@@ -5,9 +5,10 @@
  * map is not included: it is rebuilt from its seed. Numbers are packed bit by
  * bit, six bits to a character.
  *
- *   b + check (3) + packed bits + z
+ *   c + check (3) + packed bits + z
  *
  * The first letter is the format: change it whenever the layout below changes.
+ * Links that start with b are from before there were Engineers. They still open.
  * The z is there because some apps drop a "-" or "_" from the end of a link.
  * When shared, a dot goes in after every 100 characters (A.link.airy): Apple's
  * Messages cuts a link in two if more than 301 letters and digits come in a row.
@@ -16,7 +17,10 @@
 (function () {
   const A = globalThis.Archi;
   const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-  const FORMAT = 'b', LAST = 'z';   // 'a' was the first edition, now in v1/
+  const FORMAT = 'c', LAST = 'z';   // 'a' was the first edition, now in v1/
+  // Ships by number. New ones go at the end. The first eight fit in three bits, as they had to in 'b'.
+  const SHIPS = ['skiff', 'gunboat', 'support', 'manta', 'sentinel', 'disrupter', 'mothership', 'leviathan', 'engineer'];
+  const shipBits = (format) => (format === 'b' ? 3 : 4);
   const TYPES = ['move', 'attack', 'build', 'scrap', 'mode', 'launch', 'end'];
   const RES = [0, 1, 2, 3, 4];
 
@@ -82,7 +86,7 @@
 
   const mapPrint = (G) => short(JSON.stringify([G.starts, G.tiles.map((t) => [t.land, t.mount, t.res])]), 14);
 
-  function putState(w, st) {
+  function putState(w, st, format = FORMAT) {
     const G = A.G(st), seat = bitsFor(st.players.length);
     w.put(st.R - 4, 2); w.put(st.players.length - 2, 2); w.put(st.seed, 30);
     w.put(mapPrint(G), 14);
@@ -97,7 +101,7 @@
     w.num(st.ships.length);
     for (const s of st.ships) {
       w.num(s.id - id); id = s.id;
-      w.put(s.p, seat); w.put(A.SHIP_TYPES.indexOf(s.type), 3); w.put(s.e, bitsFor(G.edges.length));
+      w.put(s.p, seat); w.put(SHIPS.indexOf(s.type), shipBits(format)); w.put(s.e, bitsFor(G.edges.length));
       w.put(s.hp, 6); w.put(s.mp, 3); w.put(s.shots, 2); w.put(s.up, 1);
     }
     id = 0;
@@ -111,14 +115,16 @@
     }
   }
 
-  function getState(r) {
+  const getShip = (r, format) => { const type = SHIPS[r.put(shipBits(format))]; ok(type); return type; };
+
+  function getState(r, format) {
     const R = r.put(2) + 4, n = r.put(2) + 2, seed = r.put(30), print = r.put(14);
     ok(n <= 4);
     const G = A.board(seed, R, n);
     if (mapPrint(G) !== print) fail('version');
     const st = { v: 4, seed, R, round: r.num(), cur: r.idx(n), nextId: r.num(), winner: -1, players: [], ships: [], structs: [] };
     for (let i = 0; i < n; i++) {
-      const p = { kind: r.put(1) ? 'human' : 'ai', level: r.idx(3), lang: r.put(1) ? 'ja' : 'en', color: r.put(2), alive: !!r.put(1) };
+      const p = { kind: r.put(1) ? 'human' : 'ai', level: r.idx(4), lang: r.put(1) ? 'ja' : 'en', color: r.put(2), alive: !!r.put(1) };
       p.kills = r.num(); p.lost = r.num(); p.hunger = r.num();
       p.res = RES.map(r.num);
       p.name = r.text();
@@ -126,7 +132,7 @@
     }
     let id = 0;
     for (let k = r.num(); k > 0; k--) {
-      const s = { id: (id += r.num()), p: r.idx(n), type: A.SHIP_TYPES[r.idx(A.SHIP_TYPES.length)], e: r.idx(G.edges.length), hp: r.put(6), mp: r.put(3), shots: r.put(2), up: !!r.put(1) };
+      const s = { id: (id += r.num()), p: r.idx(n), type: getShip(r, format), e: r.idx(G.edges.length), hp: r.put(6), mp: r.put(3), shots: r.put(2), up: !!r.put(1) };
       ok(s.hp > 0 && G.edges[s.e].nav);
       st.ships.push(s);
     }
@@ -152,22 +158,22 @@
     if (a.t === 'attack') { w.put(a.ship, ids); w.put(a.target, ids); }
     if (a.t === 'build') { w.put(A.STRUCT_TYPES.indexOf(a.type), 3); w.put(a.at, bitsFor((a.type === 'locks' ? G.verts : G.tiles).length)); }
     if (a.t === 'scrap' || a.t === 'mode') w.put(a.id, ids);
-    if (a.t === 'launch') { w.put(A.SHIP_TYPES.indexOf(a.type), 3); w.put(a.e, bitsFor(G.edges.length)); }
+    if (a.t === 'launch') { w.put(SHIPS.indexOf(a.type), shipBits(FORMAT)); w.put(a.e, bitsFor(G.edges.length)); }
   }
-  function getAction(r, G, ids) {
+  function getAction(r, G, ids, format) {
     const t = TYPES[r.idx(TYPES.length)];
     if (t === 'move') return { t, ship: r.put(ids), to: r.idx(G.edges.length) };
     if (t === 'attack') return { t, ship: r.put(ids), target: r.put(ids) };
     if (t === 'build') { const type = A.STRUCT_TYPES[r.idx(A.STRUCT_TYPES.length)]; return { t, type, at: r.idx((type === 'locks' ? G.verts : G.tiles).length) }; }
     if (t === 'scrap' || t === 'mode') return { t, id: r.put(ids) };
-    if (t === 'launch') return { t, type: A.SHIP_TYPES[r.idx(A.SHIP_TYPES.length)], e: r.idx(G.edges.length) };
+    if (t === 'launch') return { t, type: getShip(r, format), e: r.idx(G.edges.length) };
     return { t };
   }
 
   /* ---------- links ---------- */
 
   const copy = (o) => JSON.parse(JSON.stringify(o));
-  const print = (st) => { const w = writer(); putState(w, st); return short(w.done() + st.winner, 18); };
+  const print = (st, format) => { const w = writer(); putState(w, st, format); return short(w.done() + st.winner, 18); };
 
   A.link = {
     newId: () => Math.floor(Math.random() * 2 ** 30),
@@ -213,18 +219,19 @@
      *  survives a change to the rules. */
     unpack(code) {
       code = code.replaceAll('.', '');
-      if (code[0] !== FORMAT) fail(/^[ac-y][\w-]{40,}z$/.test(code) ? 'version' : 'broken');
+      const format = code[0];
+      if (format !== FORMAT && format !== 'b') fail(/^[ad-y][\w-]{40,}z$/.test(code) ? 'version' : 'broken');
       ok(/^[\w-]{8,}$/.test(code) && code.at(-1) === LAST);
       const body = code.slice(4, -1);
       ok(short(body, 18) === [...code.slice(1, 4)].reduce((n, c) => n * 64 + ABC.indexOf(c), 0));
-      const r = reader(body), id = r.put(30), base = getState(r), G = A.G(base), count = r.num();
+      const r = reader(body), id = r.put(30), base = getState(r, format), G = A.G(base), count = r.num();
       const ids = bitsFor(base.nextId + count + 1), final = copy(base), log = [];
       for (let i = 0; i < count; i++) {
-        const a = getAction(r, G, ids);
+        const a = getAction(r, G, ids, format);
         if (final.winner >= 0) continue;
         try { A.apply(final, a); log.push(a); } catch (e) { if (!/^illegal/.test(e.message)) throw e; }
       }
-      return { id, base, log, final, changed: print(final) !== r.put(18) };
+      return { id, base, log, final, changed: print(final, format) !== r.put(18) };
     },
   };
 })();

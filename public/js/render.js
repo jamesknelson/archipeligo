@@ -23,7 +23,7 @@
   const R = (A.render = {
     cam, pad, sprites, speed: 1,
     // What the interface wants highlighted.
-    ui: { selected: 0, ready: new Set(), moves: [], berths: [], tiles: [], verts: [], targets: [], blocked: [], aim: 0, hover: null, color: 0, viewer: 0 },
+    ui: { selected: 0, ready: new Set(), moves: [], watched: new Set(), marked: new Set(), berths: [], tiles: [], verts: [], targets: [], blocked: [], aim: 0, hover: null, color: 0, viewer: 0 },
   });
   const now = () => performance.now() / 1000;
   const wait = (s) => new Promise((ok) => setTimeout(ok, (s * 1000) / R.speed));
@@ -119,10 +119,25 @@
     c.closePath();
   };
   function ground(t) {
-    if (t.mount) return '#4a4d50';
+    if (t.mount) return A.ROCK;
     if (t.res[1]) return '#67594b';
     if (t.res[2]) return '#50493d';
     return '#7a6a50';
+  }
+
+  /** A mountain fills its tile and stops at the edge of it. Neighbouring ones run
+   *  together. Everything is drawn from back to front. */
+  function paintMountains(c) {
+    const area = new Path2D(), peaks = [], rnd = A.rng(st.seed + 9);
+    for (const t of G.tiles) if (t.mount) {
+      for (let k = 0; k < 6; k++) { const a = ((60 * k - 30) * Math.PI) / 180, p = [t.x * U + Math.cos(a) * U, t.y * U + Math.sin(a) * U]; if (k) area.lineTo(...p); else area.moveTo(...p); }
+      area.closePath();
+      for (const [x, y, h, w] of A.massif(rnd)) peaks.push([t.x * U + x, t.y * U + y, h, w]);
+    }
+    for (const e of G.edges) if (!e.nav && e.t.every((i) => G.tiles[i].mount)) peaks.push([e.x * U, e.y * U + 14, 30 + rnd() * 8, 25]);
+    c.save(); c.clip(area);
+    for (const p of peaks.sort((a, b) => a[1] - b[1] || a[0] - b[0])) A.drawPeak(c, p, rnd);
+    c.restore();
   }
 
   function paintBase() {
@@ -166,6 +181,7 @@
     for (const e of G.edges) if (!e.nav) { const a = V(e.a), b = V(e.b); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); }
     c.stroke();
     c.lineWidth = 9; c.strokeStyle = '#9c8a66'; c.stroke(coast);
+    paintMountains(c);
     c.restore();
     c.lineWidth = 3; c.strokeStyle = A.INK; c.stroke(coast);
     for (const t of G.tiles) if (t.land) { c.save(); c.translate(t.x * U, t.y * U); c.scale(0.92, 0.92); A.scenery(c, t, rnd);
@@ -189,7 +205,7 @@
   }
   /** Copy across what only changes the look. */
   function trim(s, u) {
-    s.off = u.on === false; s.lvl = u.on !== undefined ? A.level(u) : 0; s.hand = u.auto === false; s.up = !!u.up;
+    s.off = u.on === false; s.lvl = u.on !== undefined ? A.level(u) : 0; s.gun = u.fired !== undefined; s.loaded = u.fired === false; s.up = !!u.up;
   }
   /** Decide which Mantas the person at the screen can see. */
   function look() {
@@ -203,7 +219,7 @@
     for (const u of [...st.ships, ...st.structs]) {
       live.add(u.id);
       const s = sprites.get(u.id);
-      if (!s) { addSprite(u); continue; }
+      if (!s || s.type !== u.type) { addSprite(u); continue; }
       const at = home(u);
       s.x = at.x; s.y = at.y; s.hp = u.hp; s.max = A.maxHp(u); trim(s, u); s.anim = null;
       if (s.ship) {
@@ -277,12 +293,12 @@
       const a = spritePos(ev.from), b = spritePos(ev.to), target = sprites.get(ev.to), from = sprites.get(ev.from);
       if (!a || !b) return;
       if (R.show(b.x, b.y)) await wait(0.35);
-      if (from && from.type === 'tower') a.y -= 18;
       if (from && from.type === 'laser') a.y -= 30;
       const dur = { scrapgun: 0.24, cannon: 0.32, torpedo: 0.5, laser: 0.6, missile: 0.8, depth: 0.5, arc: 0.4 }[ev.weapon];
       addFx('shot', dur * Math.min(R.speed, 1.6) / R.speed, { a, b, weapon: ev.weapon });
       sfx(ev.weapon);
       await wait(dur);
+      if (from && from.gun) from.loaded = false;
       if (target) { target.hp = ev.hp; target.flash = now(); const u = A.find(st, ev.to); if (u) trim(target, u); }
       boom(b.x, b.y, false);
       sfx('hit');
@@ -462,17 +478,18 @@
       A.drawShip(ctx, s.type, st.players[s.p].color, calm ? 0 : t + s.seed);
       ctx.globalAlpha = 1;
       ctx.rotate(-s.ang);
-    } else { ctx.scale(k, k); A.drawStruct(ctx, s.type, st.players[s.p].color, calm ? 0 : t + s.seed, s); if (s.lvl) pips(s); }
+    } else { ctx.scale(k, k); A.drawStruct(ctx, s.type, st.players[s.p].color, calm ? 0 : t + s.seed, s); if (s.lvl) pips(s); if (s.gun) lamp(0, s.loaded ? '#ffd27a' : '#2b3133'); }
     ctx.restore();
   }
 
-  /** One lamp per level of a factory or concentrator. */
+  /** One lamp per level of a factory or concentrator. A tower has one that is lit while it is loaded. */
+  function lamp(x, color) {
+    ctx.beginPath(); ctx.arc(x, 11, 4.4, 0, TAU);
+    ctx.fillStyle = color; ctx.fill();
+    ctx.strokeStyle = A.INK; ctx.lineWidth = 2; ctx.stroke();
+  }
   function pips(s) {
-    for (let i = 0; i < A.TOP; i++) {
-      ctx.beginPath(); ctx.arc((i - (A.TOP - 1) / 2) * 11, 11, 4.4, 0, TAU);
-      ctx.fillStyle = i < s.lvl && !s.off ? A.RES_COLORS[A.STRUCTS[s.type].makes] : '#2b3133'; ctx.fill();
-      ctx.strokeStyle = A.INK; ctx.lineWidth = 2; ctx.stroke();
-    }
+    for (let i = 0; i < A.TOP; i++) lamp((i - (A.TOP - 1) / 2) * 11, i < s.lvl && !s.off ? A.RES_COLORS[A.STRUCTS[s.type].makes] : '#2b3133');
   }
 
   function drawFx(f, t) {
@@ -590,14 +607,20 @@
 
     const hot = ui.hover;
     for (const p of ui.tiles) drawPlot(p, hot && hot.tile === p, t);
-    for (const e of ui.moves) drawEdge(e, hot && hot.e === e ? '#fff' : 'rgba(255,223,148,.9)', hot && hot.e === e ? 11 : 7);
+    // Red where an enemy tower is waiting.
+    for (const e of ui.moves) drawEdge(e, hot && hot.e === e ? '#fff' : ui.watched.has(e) ? '#ff5a36' : 'rgba(255,223,148,.9)', hot && hot.e === e ? 11 : 7);
     for (const e of ui.berths) drawEdge(e, hot && hot.e === e ? '#fff' : A.COLORS[ui.color].light, (hot && hot.e === e ? 13 : 9) + Math.sin(t * 4));
 
     look();
     for (const s of sprites.values()) place(s, t);
     const ships = [...sprites.values()].filter((s) => s.ship && (s.seen || s.anim)).sort((a, b) => b.low - a.low), builds = [...sprites.values()].filter((s) => !s.ship).sort((a, b) => a.y - b.y);
-    for (const s of [...ships, ...builds.filter((s) => s.hand)]) {
-      if (s.id === ui.selected) {
+    for (const s of [...ships, ...builds.filter((s) => s.gun)]) {
+      if (ui.marked.has(s.id)) {
+        // Can be made into something else.
+        const over = hot && hot.e !== undefined && A.find(st, s.id)?.e === hot.e;
+        ctx.beginPath(); ctx.arc(s.x, s.y, 32 + Math.sin(t * 4) * 2, 0, TAU); ctx.fillStyle = 'rgba(255,226,150,.4)'; ctx.fill();
+        ctx.lineWidth = 9; ctx.strokeStyle = A.INK; ctx.stroke(); ctx.lineWidth = 5; ctx.strokeStyle = over ? '#fff' : A.COLORS[ui.color].light; ctx.stroke();
+      } else if (s.id === ui.selected) {
         ctx.beginPath(); ctx.arc(s.x, s.y, 31 + Math.sin(t * 5) * 1.5, 0, TAU); ctx.fillStyle = 'rgba(255,255,255,.32)'; ctx.fill();
         ctx.setLineDash([9, 7]); ctx.lineDashOffset = -t * 14; ctx.lineWidth = 3.5; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.setLineDash([]);
       } else if (ui.ready.has(s.id)) {

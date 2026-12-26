@@ -9,6 +9,7 @@
     "test": "node --test test/*.test.js",
     "simulate": "node test/simulate.js",
     "matchups": "node test/matchups.js",
+    "duel": "node test/duel.js",
     "pages": "node tools/turn-pages.js",
     "deploy:check": "cf deploy ./public --dry-run",
     "deploy": "npm test && cf deploy ./public"

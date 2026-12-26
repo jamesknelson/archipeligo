@@ -12,20 +12,41 @@
   for (const t of A.STRUCT_TYPES) VALUE[t] = price(A.STRUCTS[t].cost);
   A.price = price;
 
-  // noise: how much random error goes into judgements. bold: appetite for
-  // fighting. idle: chance to leave a ship where it is.
-  // buys: the most it will build and launch in one turn.
-  const LEVELS = [
-    { noise: 0.9, bold: 0.5, idle: 0.35, buys: 1 },
-    { noise: 0.6, bold: 0.7, idle: 0.2, buys: 2 },
-    { noise: 0.05, bold: 0.9, idle: 0, buys: 99 },
-  ];
-  const fights = (s) => A.SHIPS[s.type].shots > 0 && s.type !== 'skiff';
+  // What it judges by, found by letting versions of it play each other thousands of times.
+  const W = {
+    // fighting
+    hurt: 0.557, kill: 1.77, team: 0.682, take: 0.604, risk: 0.445, relief: 1.22, least: 0.162, port: 32.7, last: 27.1,
+    pow: 1.25, mass: 4.61, support: 1.21, towers: 0.528,
+    // sailing
+    hurry: 1.07, sailRisk: 0.496, main: 9.85, guard: 1.1, home: 0.489, mend: 1.14,
+    // building
+    gather: 3.5, kelpLow: 2.09, kelp: 0.833, scrap: 5.6, oil: 0.784, glut: 5.39,
+    factory: 13.2, factories: 4.34, conc: 27.2, concs: 9.9, harbor: 53.6, harbors: 3.33,
+    tower: 1.33, laser: 3.66, locks: 0.581, forward: 0.764, cover: 0.0761,
+    // ships
+    skiff2: 8.56, skiffMore: 0.861, skiffEnd: 11.8, eng: 35, army: 0.998, drive: 0.401, ramp: 0.038, match: 0.39, same: 0.206, siege: 0.347,
+    // keeping house
+    turns: 4.67, food: 1.63, plenty: 5.17, larder: 19.9, flood: 16.4, wait: 0.824, dear: 0.588,
+  };
 
-  function context(st, mem, rnd) {
+  // How well each level plays. Nobody gets anything for free: the weaker ones are
+  // held back instead.
+  //   noise  random error in its judgements     idle  chance to leave a ship where it is
+  //   bold   appetite for fighting              care  how well it sees danger coming
+  //   buys   how much it gets round to building in a turn, on average
+  //   plans  thinks ahead: see below
+  const LEVELS = [
+    { noise: 0.9, bold: 0.6, idle: 0.3, buys: 1.85, care: 0.2 },
+    { noise: 0.5, bold: 0.75, idle: 0.15, buys: 2.1, care: 0.6 },
+    { noise: 0.2, bold: 0.85, idle: 0.04, buys: 3.2, care: 0.9 },
+    { noise: 0.05, bold: 0.9, idle: 0, buys: 99, care: 1, plans: true },
+  ];
+  const fights = (s) => !!A.SHIPS[s.type].weapon && s.type !== 'skiff';
+
+  function context(st, mem, rnd, W) {
     const p = st.cur, G = A.G(st), L = LEVELS[st.players[p].level] || LEVELS[1];
     const c = {
-      st, p, G, L, mem, rnd,
+      st, p, G, L, mem, rnd, W,
       res: st.players[p].res,
       mine: st.ships.filter((s) => s.p === p),
       foes: st.ships.filter((s) => s.p !== p && A.sees(st, p, s)),
@@ -33,6 +54,7 @@
       foeStructs: st.structs.filter((s) => s.p !== p),
     };
     if (c.foes.some((f) => f.type === 'manta')) mem.subs = true;
+    c.fleet = c.mine.filter(fights);
     c.harbors = c.myStructs.filter((s) => s.type === 'harbor');
     c.works = c.myStructs.filter((s) => s.type === 'factory' || s.type === 'concentrator');
     // What comes in per turn once the factories and concentrators have had their share.
@@ -45,66 +67,110 @@
       c.flow[T.makes] += A.level(w);
     }
     c.net = c.flow[KELP];
+    // Food to spare per turn, counting what is in store.
+    c.feed = c.net + c.res[KELP] / c.W.larder;
     // How close is trouble? Enemy warships near a harbor or something precious.
     c.threat = c.foes.filter((f) => fights(f) && (c.harbors.some((w) => A.shotDist(G, f, w) <= 5) || c.works.some((w) => A.shotDist(G, f, w) <= 4)));
+    c.guns = c.foeStructs.filter((w) => A.STRUCTS[w.type].hit);
+    c.risks = new Map();
     return c;
   }
 
-  const strength = (list) => list.reduce((n, s) => n + (s.type === 'skiff' ? 0.5 : VALUE[s.type] * (0.4 + (0.6 * s.hp) / A.maxHp(s))), 0);
+  const power = (s) => (s.type === 'skiff' ? 0.5 : VALUE[s.type] * (0.4 + (0.6 * s.hp) / A.maxHp(s)));
+  const strength = (list) => list.reduce((n, s) => n + power(s), 0);
+
+  /** Every edge an enemy ship could hit next turn: where it can sail, and its range from there. */
+  function zone(c, f) {
+    const F = A.SHIPS[f.type], G = c.G, deep = new Uint8Array(G.verts.length).fill(99), queue = [];
+    const start = (v) => { if (deep[v]) { deep[v] = 0; queue.push(v); } };
+    for (const [e, r] of A.reach(c.st, f, F.move)) if (r.stop || e === f.e) { start(G.edges[e].a); start(G.edges[e].b); }
+    for (let h = 0; h < queue.length; h++) {
+      const v = queue[h], d = deep[v] + 1;
+      if (d < F.range) for (const n of G.verts[v].n) if (deep[n] > d) { deep[n] = d; queue.push(n); }
+    }
+    return deep;
+  }
+
+  /** What waiting at e is likely to cost, in the same coin as the worth of a ship. */
+  function risk(c, s, e, open) {
+    const key = s.id + ':' + e + (open ? '!' : '');
+    let v = c.risks.get(key);
+    if (v !== undefined) return v;
+    const G = c.G, { a, b } = G.edges[e], at = { e, type: s.type, p: c.p, id: s.id, up: open || s.up }, sub = s.type === 'manta';
+    let dmg = 0, str = 0;
+    c.zones ||= c.foes.filter((f) => A.SHIPS[f.type].shots).map((f) => ({ f, str: power(f), hit: zone(c, f) }));
+    for (const z of c.zones) {
+      const F = A.SHIPS[z.f.type];
+      if (Math.min(z.hit[a], z.hit[b]) >= F.range) continue;
+      const d = (F.dmg[s.type] || 0) * F.shots * (sub && !open && !F.sonar && !A.sees(c.st, z.f.p, at) ? 0.25 : 1);
+      dmg += d; str += z.str * Math.min(1, d);
+    }
+    for (const w of c.guns) {
+      const T = A.STRUCTS[w.type];
+      if (A.shotDist(G, w, at) > T.range || A.aimAt(c.st, w, at) !== 'ok') continue;
+      dmg += T.hit * c.W.towers; str += VALUE[w.type];
+    }
+    if (!dmg) v = 0;
+    else {
+      let mates = 0;
+      for (const m of c.fleet) if (m.id !== s.id && A.shotDist(G, m, at) <= c.W.mass) mates += power(m);
+      v = VALUE[s.type] * Math.pow(Math.min(1.3, dmg / s.hp), c.W.pow) * (str / (str + c.W.support * mates)) * c.L.care;
+    }
+    c.risks.set(key, v);
+    return v;
+  }
 
   function unitWorth(c, u) {
     // Harbors are the whole point, last harbors most of all.
-    if (u.type === 'harbor') return A.harbors(c.st, u.p).length === 1 ? 40 : 26;
+    if (u.type === 'harbor') return A.harbors(c.st, u.p).length === 1 ? c.W.last : c.W.port;
     if (u.type === 'factory') return 9 + 3 * A.level(u);
     if (u.type === 'concentrator') return 14 + 5 * A.level(u);
     return VALUE[u.type] * (A.isShip(u) ? 0.9 : 0.8);
   }
 
-  /** Rough damage a ship of this type could take next turn when waiting at e. */
-  function danger(c, e, type) {
-    let d = 0;
-    const at = { e, type, p: c.p, id: -1 };
-    for (const f of c.foes) {
-      const F = A.SHIPS[f.type];
-      if (A.shotDist(c.G, f, at) <= F.move + F.range) d += (F.dmg[type] || 0) * F.shots * 0.7 * (type === 'manta' && !F.sonar ? 0.35 : 1);
-    }
-    for (const w of c.foeStructs) {
-      const T = A.STRUCTS[w.type];
-      if (T.hit && A.shotDist(c.G, w, at) <= T.range && A.clear(c.G, w, at) && A.sees(c.st, w.p, at)) d += T.hit;
-    }
-    return d;
-  }
-
-  function attackValue(c, ship, target, from) {
-    const pre = A.preview(c.st, ship, target, from), w = unitWorth(c, target), own = VALUE[ship.type];
-    let v = (pre.deal / A.maxHp(target)) * w + (pre.kill ? w * 0.7 : 0);
-    // Finishing what is already damaged beats spreading fire around.
-    v *= 1 + 0.5 * (1 - target.hp / A.maxHp(target));
-    return v - (pre.take >= ship.hp ? own * 1.3 : (pre.take / A.SHIPS[ship.type].hp) * own * 0.7);
-  }
-
+  /** The best shot any ship or tower can take now, if one is worth it. */
   function bestAttack(c) {
-    let best = null;
-    for (const s of c.mine) {
-      if (!s.shots) continue;
-      const spots = [[s.e, 0]], S = A.SHIPS[s.type], all = [...c.foes, ...c.foeStructs, ...(S.sonar ? c.st.ships.filter((f) => f.p !== c.p && !c.foes.includes(f)) : [])];
-      const near = all.filter((t) => A.shotDist(c.G, s, t) <= s.mp + (S.far || S.range));
+    const options = [], could = new Map();
+    for (const s of [...c.mine, ...c.myStructs]) {
+      const ship = A.isShip(s), S = A.spec(s);
+      if (ship ? !s.shots : s.fired !== false) continue;
+      const near = [...c.foes, ...c.foeStructs].filter((t) => A.shotDist(c.G, s, t) <= (ship ? s.mp : 0) + (S.far || S.range));
       if (!near.length) continue;
-      if (s.mp > 0) for (const [e, r] of A.reach(c.st, s)) if (r.stop) spots.push([e, r.d]);
-      for (const [e, d] of spots) {
-        const ts = near.filter((t) => A.aimAt(c.st, s, t, e) === 'ok');
-        if (!ts.length) continue;
-        const risk = Math.min(1.2, danger(c, e, s.type) / s.hp) * VALUE[s.type] * 0.3;
-        for (const t of ts) {
-          const v = attackValue(c, s, t, e) * (0.6 + 0.6 * c.L.bold) - risk / c.L.bold - d * 0.01;
-          if (v > 0.15 && (!best || v > best.v)) best = { v, s, e, t };
+      const spots = [s.e];
+      if (ship && s.mp > 0) for (const [e, r] of A.reach(c.st, s)) if (r.stop) spots.push(e);
+      const safest = ship ? Math.min(...spots.map((e) => risk(c, s, e))) : 0;
+      const best = new Map();
+      for (const e of spots) for (const t of near) {
+        if (A.aimAt(c.st, s, t, e) !== 'ok') continue;
+        const pre = A.preview(c.st, s, t, e);
+        let cost = 0;
+        if (ship) {
+          const own = VALUE[s.type];
+          cost = pre.take >= s.hp ? own * 1.3 : (pre.take / S.hp) * own * c.W.take;
+          cost += c.W.risk * (risk(c, s, e, true) - safest * c.W.relief) + (e === s.e ? 0 : 0.02);
+          for (const w of e === s.e ? [] : A.watching(c.st, s, e)) cost += (A.damage(c.G, w, s) >= s.hp ? 1.3 : A.damage(c.G, w, s) / S.hp) * own;
         }
+        const old = best.get(t.id);
+        if (!old || cost < old.cost) best.set(t.id, { s, t, e, cost, ...pre });
       }
+      for (const o of best.values()) { options.push(o); could.set(o.t.id, (could.get(o.t.id) || 0) + o.deal * (ship ? s.shots : 1)); }
     }
-    if (!best) return null;
-    return best.e === best.s.e
-      ? { t: 'attack', ship: best.s.id, target: best.t.id }
-      : { t: 'move', ship: best.s.id, to: best.e };
+    let top = null;
+    for (const o of options) {
+      const w = unitWorth(c, o.t), left = o.t.hp - o.deal, rest = could.get(o.t.id) - o.deal;
+      let v = (o.deal / A.maxHp(o.t)) * w * c.W.hurt;
+      if (o.kill) v += w * c.W.kill;
+      else if (c.L.care && rest >= left) v += w * c.W.kill * c.W.team * (o.deal / o.t.hp);
+      // Finishing what is already damaged beats spreading fire around.
+      v *= 1 + 0.5 * (1 - o.t.hp / A.maxHp(o.t));
+      v = v * (0.6 + 0.6 * c.L.bold) - o.cost;
+      if (v > c.W.least && (!top || v > top.v)) top = { v, ...o };
+    }
+    if (!top) return null;
+    const shot = { t: 'attack', ship: top.s.id, target: top.t.id };
+    if (top.e === top.s.e) return shot;
+    c.mem.then = shot;
+    return { t: 'move', ship: top.s.id, to: top.e };
   }
 
   /* ---------- economy ---------- */
@@ -112,10 +178,16 @@
   /** Worth of a steady income, weighted towards whatever is scarce. Nothing can
    *  be swapped, so more of what is piling up is worth little. */
   function flowWorth(c, y) {
-    const base = [c.net < 3 ? 2 : 0.7, 1.3, 1.7, 2.4, 3];
+    const base = [c.W.kelp + (c.W.kelpLow - c.W.kelp) * Math.max(0, Math.min(1, 1 - c.feed / c.W.plenty)), c.W.scrap, c.W.oil, 2.4, 3];
     let n = 0;
-    for (let r = 0; r < 5; r++) if (y[r]) n += y[r] * base[r] * (0.4 + 2 / (1.4 + Math.max(0, c.flow[r] + (r === KELP ? 1 : 0)) + Math.max(0, c.res[r] - 8) / 6));
+    for (let r = 0; r < 5; r++) if (y[r]) n += y[r] * base[r] * (0.4 + 2 / (1.4 + Math.max(0, c.flow[r] + (r === KELP ? 1 : 0)) + Math.max(0, c.res[r] - c.W.glut) / 6));
     return n;
+  }
+  /** How much water a launcher on this tile would command. It never changes, so work it out once. */
+  function cover(G, tile) {
+    G.cover ||= new Map();
+    if (!G.cover.has(tile)) G.cover.set(tile, G.edges.filter((e) => e.nav && A.shotDist(G, { tile }, { e: e.i }) <= A.STRUCTS.tower.range && A.clear(G, { tile }, { e: e.i }, true)).length);
+    return G.cover.get(tile);
   }
   const yieldAt = (c, type, tile) => A.yieldOf(c.G, { type, tile });
   const count = (list, type) => list.filter((s) => s.type === type).length;
@@ -123,44 +195,49 @@
   function siteWorth(c, type, at) {
     const here = type === 'locks' ? { v: at } : { tile: at };
     const near = (range) => c.foes.filter((f) => fights(f) && A.shotDist(c.G, f, here) <= range).length;
-    if (type === 'harvester' || type === 'rig') return flowWorth(c, yieldAt(c, type, at)) * 2.6 - near(3) * 1.5;
+    if (type === 'harvester' || type === 'rig') return flowWorth(c, yieldAt(c, type, at)) * c.W.gather - near(3) * 1.5;
     if (type === 'locks') {
       // Locks plug the narrow corners on the way to our harbors.
       const V = c.G.verts[at], lanes = V.e.filter((e) => c.G.edges[e].nav).length;
       const guard = c.myStructs.some((s) => s.type === 'locks' && c.G.vdist(s.v, at) <= 2);
-      return guard || lanes > 3 ? 0 : V.landTiles * 0.5 + c.threat.length * 1.2 - (c.res[NANITES] < 5 ? 2 : 0);
+      return guard || lanes > 3 ? 0 : V.landTiles * c.W.locks + c.threat.length * 1.2 - (c.res[NANITES] < 5 ? 2 : 0);
     }
     // What the tile could have given instead.
     const lost = Math.max(flowWorth(c, yieldAt(c, 'harvester', at)), flowWorth(c, yieldAt(c, 'rig', at)));
     const away = Math.min(...c.harbors.map((w) => A.tileDist(c.G, w.tile, at)));
     if (type === 'factory') {
       const fed = c.flow[OIL] >= 1 && c.flow[SCRAP] >= 2, n = count(c.myStructs, type);
-      return (fed ? 19 : 3) - n * 5 - lost - near(4) * 3 - away;
+      return (fed ? c.W.factory : 3) - n * c.W.factories - lost - near(4) * 3 - away;
     }
     if (type === 'concentrator') {
       const fed = c.flow[NANITES] >= 1 && c.flow[OIL] >= 0, n = count(c.myStructs, type);
-      return (fed ? 38 : 3) - n * 8 - near(4) * 3 - away * 0.7;
+      return (fed ? c.W.conc : 3) - n * c.W.concs - near(4) * 3 - away * 0.7;
     }
     if (type === 'harbor') {
+      // A long row of harbors would be hard to beat, and no fun at all.
+      if (c.harbors.length >= 4 || c.harbors.some((w) => A.tileDist(c.G, w.tile, at) < 3)) return 0;
       const room = c.G.tiles[at].n.filter((n) => n >= 0 && !A.buildingAt(c.st, n)).reduce((n, t) => n + Math.max(flowWorth(c, yieldAt(c, 'harvester', t)), flowWorth(c, yieldAt(c, 'rig', t))), 0);
-      return 13 - c.harbors.length * 2.8 + Math.min(5, room * 0.5) + Math.min(3, away) - near(4) * 2.5 + (c.threat.length ? 2 : 0) - lost * 0.5;
+      return c.W.harbor - c.harbors.length * c.W.harbors + Math.min(5, room * 0.5) + Math.min(3, away) - near(4) * 2.5 + (c.threat.length ? 2 : 0) - lost * 0.5;
     }
     if (type === 'tower' || type === 'laser') {
       const guards = c.myStructs.filter((s) => A.STRUCTS[s.type].hit && A.tileDist(c.G, s.tile, at) <= 2).length;
       const keep = c.harbors.some((w) => A.tileDist(c.G, w.tile, at) <= 1) ? 2 : 0;
       const prize = c.works.reduce((n, w) => n + (A.tileDist(c.G, w.tile, at) <= 2 ? 1 + A.level(w) : 0), 0);
-      return guards > (type === 'laser' ? 1 : 0) ? 0 : (keep + prize + near(5) * 2) * (type === 'laser' ? 3.2 : 1) - lost;
+      const laser = type === 'laser', reach = laser ? c.foeStructs.filter((s) => A.shotDist(c.G, s, here) <= A.STRUCTS.laser.range && A.clear(c.G, here, s)).reduce((n, s) => n + unitWorth(c, s) * (A.STRUCTS.laser.land || 0) / A.maxHp(s), 0) : 0;
+      return (guards > (laser ? 1 : 0) + c.res[SCRAP] / 40 ? 0 : (keep + prize + near(5) * 2) * (laser ? c.W.laser : c.W.tower * cover(c.G, at) * c.W.cover / 2)) + reach * c.W.forward - lost;
     }
   }
 
+  /** A price as it feels: what is piling up is easily spent. */
+  const paid = (c, cost) => cost.reduce((n, v, r) => n + (v * WORTH[r]) / (1 + Math.max(0, c.res[r] - 12) / c.W.flood), 0.5);
+
   /** Turns to wait before a cost can be paid. */
-  function afford(c, cost) {
-    const have = c.res.slice();
+  function afford(c, cost, res = c.res) {
+    const have = res.slice();
     // Keep food for the fleet aside.
     have[KELP] = Math.max(0, have[KELP] - Math.max(2, -c.net * 3));
-    const lack = cost.map((n, r) => Math.max(0, n - have[r]));
     let wait = 0;
-    for (let r = 0; r < 5; r++) if (lack[r] > 0) wait = Math.max(wait, c.flow[r] > 0 ? Math.ceil(lack[r] / c.flow[r]) : 9);
+    for (let r = 0; r < 5; r++) { const lack = cost[r] - have[r]; if (cost[r] && lack > 0) wait = Math.max(wait, c.flow[r] > 0 ? Math.ceil(lack / c.flow[r]) : 9); }
     return wait;
   }
 
@@ -168,9 +245,11 @@
     const S = A.SHIPS[type], cost = VALUE[type], same = count(c.mine, type);
     // Never raise a fleet that cannot be fed.
     const turns = (c.net - S.eats) < 0 ? c.res[KELP] / (S.eats - c.net) : 99;
-    if (turns < 5) return 0;
-    if (type === 'skiff') return same === 0 ? 6 : same === 1 && c.st.round < 16 && !c.threat.length ? 2.2 : 0;
-    const army = c.mine.filter(fights), mine = strength(army);
+    if (turns < c.W.turns) return 0;
+    // One Engineer at a time will do, once there is oil for what it builds.
+    if (type === 'engineer') return !same && c.flow[OIL] >= 1 ? c.W.eng : 0;
+    if (type === 'skiff') return same === 0 ? 6 : same < 5 && ((c.st.round < c.W.skiffEnd && !c.threat.length) || c.res[SCRAP] > 25) ? c.W.skiff2 - (same - 1) * c.W.skiffMore : 0;
+    const army = c.fleet, mine = strength(army);
     if (type === 'support') return army.length >= 3 && same < army.length / 5 ? cost * 0.9 : 0;
     let rival = 0;
     c.st.players.forEach((q, i) => { if (i !== c.p && q.alive) rival = Math.max(rival, strength(c.foes.filter((f) => f.p === i))); });
@@ -181,23 +260,27 @@
       match += near * VALUE[f.type] * ((S.dmg[f.type] * S.shots) / F.hp - (F.dmg[type] * F.shots) / S.hp);
     }
     // Early on, build up first unless somebody is at the door.
-    const drive = 0.25 + Math.min(0.75, c.st.round * 0.03);
-    const siege = ((S.dmg.harbor * S.shots) / 6) * cost * 0.3;
-    let v = (cost * drive + Math.min(cost, Math.max(0, rival * 1.15 - mine) * 0.6) + siege) * c.L.bold + Math.max(-cost * 0.4, Math.min(cost * 0.6, match * 0.3)) - same * Math.max(1, cost * 0.22) + c.threat.length * 0.8;
+    const drive = c.W.drive + Math.min(0.75, c.st.round * c.W.ramp);
+    const siege = ((S.dmg.harbor * S.shots) / 6) * cost * c.W.siege;
+    let v = (cost * drive + Math.min(cost, Math.max(0, rival * 1.15 - mine) * 0.6) + siege) * c.L.bold + Math.max(-cost * 0.4, Math.min(cost * 0.6, match * c.W.match)) - (cost * c.W.same * 4 * same) / (army.length + 3) + c.threat.length * 0.8;
+    v -= S.eats * c.W.food * Math.max(0, 1 - (c.feed - S.eats) / c.W.plenty);
+    if (v > 0) v *= c.W.army;
     if (type === 'sentinel') v += c.mem.subs && same < 2 ? 6 : 0;
     if (type === 'mothership') v += c.mine.some((s) => A.SHIPS[s.type].spots) ? 4 : -3;
     return v;
   }
 
   function spend(c) {
-    if (c.mem.bought >= c.L.buys) return null;
+    if (!c.mem.bought) c.mem.limit = Math.floor(c.L.buys + c.rnd());
+    if (c.mem.bought >= c.mem.limit) return null;
     const options = [];
     const add = (action, cost, worth) => {
       const wait = afford(c, cost);
-      const v = ((worth + c.rnd() * c.L.noise * 3) / Math.pow(price(cost), 0.8)) * Math.pow(0.75, wait);
-      if (worth > 0.8 && wait < 7) options.push({ v, action, wait });
+      const v = ((worth + c.rnd() * c.L.noise * 3) / Math.pow(paid(c, cost), c.W.dear)) * Math.pow(c.W.wait, wait);
+      if (worth > 0.8 && wait < 7) options.push({ v, action, wait, cost });
     };
     for (const type of A.STRUCT_TYPES) {
+      if (afford(c, A.STRUCTS[type].cost) > 6) continue;
       let best = null;
       for (const at of A.sites(c.st, c.p, type)) {
         const old = type !== 'locks' && A.buildingAt(c.st, at);
@@ -208,14 +291,32 @@
       if (best) add({ t: 'build', type, at: best.at }, A.STRUCTS[type].cost, best.w);
     }
     for (const type of A.SHIP_TYPES) {
-      const berths = A.berths(c.st, c.p, type), pick = Math.floor(c.rnd() * berths.length);
-      if (berths.length) add({ t: 'launch', type, e: berths[pick] }, A.SHIPS[type].cost, shipWorth(c, type));
+      const berths = A.berths(c.st, c.p, type);
+      if (berths.length || A.SHIPS[type].from) add({ t: 'launch', type, e: berths[0] }, A.SHIPS[type].cost, shipWorth(c, type));
     }
     options.sort((x, y) => y.v - x.v);
-    const top = options[0];
-    if (!top || top.wait > 0) return null; // saving up for something better
-    c.mem.bought++;
-    return top.action;
+    // While saving up for something, only buy what does not put it off.
+    const saving = [];
+    for (const o of options) {
+      if (o.wait > 0 || o.action.e === undefined && o.action.t === 'launch') { if (!c.L.care) return null; saving.push(o); continue; }
+      const left = c.res.map((n, r) => n - o.cost[r]);
+      if (saving.some((s) => afford(c, s.cost, left) > s.wait)) continue;
+      c.mem.bought++;
+      if (o.action.t === 'launch') o.action.e = berth(c, o.action.type);
+      return o.action;
+    }
+    return null;
+  }
+
+  /** Launch where it is safe, and on the side facing the enemy. */
+  function berth(c, type) {
+    const goal = prey(c), s = { id: -1, p: c.p, type, hp: A.SHIPS[type].hp };
+    let best = null;
+    for (const e of A.berths(c.st, c.p, type)) {
+      const v = risk(c, s, e) + (goal ? A.shotDist(c.G, { e }, goal) * 0.3 : 0) + c.rnd() * 0.2;
+      if (!best || v < best.v) best = { e, v };
+    }
+    return best.e;
   }
 
   /* ---------- sailing ---------- */
@@ -224,7 +325,7 @@
   function prey(c) {
     if (c.mem.prey !== undefined) return c.foeStructs.find((s) => s.id === c.mem.prey);
     let best = null;
-    const army = c.mine.filter(fights);
+    const army = c.fleet;
     for (const w of c.foeStructs) {
       if (w.type !== 'harbor') continue;
       const far = army.length ? army.reduce((n, s) => n + A.shotDist(c.G, s, w), 0) / army.length : A.shotDist(c.G, c.harbors[0], w);
@@ -239,6 +340,8 @@
   function sail(c) {
     for (const s of c.mine) {
       if (s.mp <= 0 || c.mem.done.has(s.id)) continue;
+      const refit = s.type === 'skiff' && overhaul(c, s);
+      if (refit) return refit;
       c.mem.done.add(s.id);
       if (c.rnd() < c.L.idle) continue;
       const to = destination(c, s);
@@ -247,22 +350,37 @@
     return null;
   }
 
+  /** A Skiff in harbor may be worth more as an Engineer. */
+  function overhaul(c, s) {
+    const type = 'engineer';
+    if (shipWorth(c, type) <= 0 || afford(c, A.SHIPS[type].cost) || !A.berths(c.st, c.p, type).includes(s.e) || risk(c, s, s.e) > 1) return null;
+    if (c.mem.bought >= (c.mem.limit ||= Math.floor(c.L.buys + c.rnd()))) return null;
+    c.mem.bought++;
+    return { t: 'launch', type, e: s.e };
+  }
+
   function destination(c, s) {
-    const S = A.SHIPS[s.type], far = A.reach(c.st, s, 80), goals = [], own = VALUE[s.type], skiff = s.type === 'skiff';
+    const S = A.SHIPS[s.type], far = A.reach(c.st, s, 80), goals = [], own = VALUE[s.type], skiff = !!S.builds;
     const aim = (e, v, key, slow = 1) => { const r = far.get(e); if (r && (r.stop || e === s.e)) goals.push({ e, v: v - (r.d / S.move) * slow, key }); };
 
-    // New ground. Only Skiffs can claim it.
-    if (skiff) for (const t of c.G.tiles) {
-      if (c.mem.claims.has(t.i) || A.buildingAt(c.st, t.i)) continue;
-      if (c.harbors.some((w) => A.tileDist(c.G, w.tile, t.i) <= 1)) continue;
-      let w = 0;
-      for (const [type, k] of [['harvester', 0.6], ['rig', 0.75], ['concentrator', 0.9], ['harbor', 0.4]])
-        if (A.fits(c.G, type, t.i)) w = Math.max(w, siteWorth(c, type, t.i) * k * Math.pow(0.85, afford(c, A.STRUCTS[type].cost)));
-      for (const e of t.e) if (w > 0 && c.G.edges[e].nav) aim(e, w - danger(c, e, 'skiff') * 2, t.i);
+    // New ground. Only Skiffs and Engineers can claim it.
+    const claims = skiff ? [['harvester', 0.6], ['rig', 0.75], ['concentrator', 0.9], ['harbor', 0.4], ['laser', 0.4]].filter(([type]) => s.type === 'engineer' || !A.STRUCTS[type].expert)
+      .map(([type, k]) => [type, k, afford(c, A.STRUCTS[type].cost)]).filter((x) => x[2] < 9) : [];
+    if (skiff) {
+      for (const t of c.G.tiles) {
+        if (c.mem.claims.has(t.i) || A.buildingAt(c.st, t.i)) continue;
+        const near = c.harbors.some((w) => A.tileDist(c.G, w.tile, t.i) <= 1);
+        let w = 0;
+        for (const [type, k, wait] of claims) if ((!near || A.STRUCTS[type].expert) && A.fits(c.G, type, t.i)) w = Math.max(w, siteWorth(c, type, t.i) * k * Math.pow(0.85, wait));
+        for (const e of t.e) if (w > 0 && c.G.edges[e].nav) aim(e, w - risk(c, s, e) * 2, t.i);
+      }
+      // One Skiff goes home to become an Engineer.
+      const w = s.type === 'skiff' && !c.mem.claims.has('refit') ? shipWorth(c, 'engineer') * Math.pow(0.7, afford(c, A.SHIPS.engineer.cost)) : 0;
+      if (w > 0) for (const h of c.harbors) for (const e of c.G.tiles[h.tile].e) aim(e, w - risk(c, s, e) * 2, 'refit');
     } else if (S.heals) {
       for (const f of c.mine) if (fights(f)) {
         const w = 3 + (1 - f.hp / A.maxHp(f)) * VALUE[f.type];
-        for (const [e] of far) if (A.shotDist(c.G, { e }, f) <= S.reach) aim(e, w - danger(c, e, s.type) * 0.6);
+        for (const [e] of far) if (A.shotDist(c.G, { e }, f) <= S.reach) aim(e, w - risk(c, s, e) * 0.6);
       }
     } else {
       const goal = prey(c);
@@ -270,9 +388,9 @@
         const deal = Math.min(t.hp, A.damage(c.G, s, t) * S.shots);
         if (!deal) continue;
         let w = (deal / A.maxHp(t)) * unitWorth(c, t) * c.L.bold;
-        if (c.threat.includes(t)) w = w * 1.6 + 3;
+        if (c.threat.includes(t)) w = w * c.W.guard + 3;
         const main = goal && t.id === goal.id, range = S.far && A.spotted(c.st, s, t) ? S.far : S.range;
-        if (main) w += 7 * c.L.bold;
+        if (main) w += c.W.main * c.L.bold;
         for (const [e] of far) {
           const d = A.shotDist(c.G, { e }, t);
           if (d >= S.min && d <= range && (S.arcs || A.clear(c.G, { e }, t, S.weapon === 'torpedo'))) aim(e, w, undefined, main ? 0.55 : 1);
@@ -280,8 +398,8 @@
       }
     }
     // Home for repairs.
-    if (s.hp <= S.hp * 0.45)
-      for (const w of c.harbors) for (const e of c.G.tiles[w.tile].e) aim(e, own * 1.4 + 3);
+    if (s.hp <= S.hp * c.W.home)
+      for (const w of c.harbors) for (const e of c.G.tiles[w.tile].e) aim(e, own * c.W.mend + 3);
 
     if (!goals.length) return null;
     goals.sort((a, b) => b.v - a.v);
@@ -289,27 +407,127 @@
       .map((g) => ({ ...g, v: g.v + c.rnd() * c.L.noise * 2 }))
       .reduce((a, b) => (b.v > a.v ? b : a));
     if (best.key !== undefined) c.mem.claims.add(best.key);
-    // Walk back along the route to somewhere we can stop this turn.
-    const stops = [];
-    for (let e = best.e; e !== -1; e = far.get(e).prev) { const r = far.get(e); if (r.d <= s.mp && (r.stop || e === s.e)) stops.push(e); }
-    if (!stops.length) return null;
-    // Go in together: hang back while the ships near us are clearly outgunned.
-    if (fights(s)) {
-      const at = { e: stops[0] }, near = (list, d) => strength(list.filter((f) => A.shotDist(c.G, f, at) <= d));
-      if (near(c.foes, 4) > near(c.mine, 5) * 1.25 * c.L.bold && !c.threat.length)
-        stops.sort((x, y) => danger(c, x, s.type) - danger(c, y, s.type));
+    // As far along the way as it is wise to go this turn.
+    const back = A.reach(c.st, { ...s, e: best.e }, 80);
+    let stop = null;
+    for (const [e, r] of far) {
+      if (r.d > s.mp || !(r.stop || e === s.e)) continue;
+      const b = back.get(e), left = b ? b.d : 99;
+      const v = -left * c.W.hurry - risk(c, s, e) * c.W.sailRisk - r.d * 0.01;
+      if (!stop || v > stop.v) stop = { e, v };
     }
-    return stops[0];
+    return stop && stop.e;
   }
 
-  A.ai = {
-    memory: () => ({ key: '', done: new Set(), claims: new Set(), steps: 0, bought: 0, prey: undefined, subs: false }),
-    next(st, mem, rnd = Math.random) {
+  /* ---------- thinking ahead ---------- */
+
+  // Ways to play a turn. The best computer players try all of them on a copy of
+  // the game and see how each one turns out.
+  const FIGHT = [
+    {},
+    { risk: 0.35, sailRisk: 0.35, least: 0.3, main: 1.6 },
+    { risk: 2, sailRisk: 2.2 },
+    { risk: 1.4, sailRisk: 1.5, main: 0.2, guard: 2, hurry: 0.7 },
+    { risk: 0.1, sailRisk: 0.1, hurt: 1.4 },
+    { hurt: 0.5, kill: 1.7, team: 1.5, risk: 1.2 },
+  ];
+  // Once the best of those is known, other ways to spend.
+  const SPEND = [
+    { army: 2.2, factory: 0.6, conc: 0.6, harbor: 0.6, gather: 0.6 },
+    { army: 0.4, factory: 1.5, conc: 1.5, harbor: 1.4, gather: 1.3 },
+  ];
+  const styled = (...all) => { const w = { ...W }; for (const S of all) for (const n in S) w[n] *= S[n]; return w; };
+  const fresh = () => ({ key: '', done: new Set(), claims: new Set(), steps: 0, phase: 0, then: null, bought: 0, limit: 0, prey: undefined, subs: false, plan: null, blunt: false, enough: false });
+
+  function step(st, mem, rnd, w) {
+    if (mem.steps++ > 160) return { t: 'end' };
+    // Having sailed up to something, shoot at it.
+    const shot = mem.then, gun = shot && A.find(st, shot.ship);
+    mem.then = null;
+    if (gun && A.targets(st, gun).some((t) => t.id === shot.target)) return shot;
+    const c = context(st, mem, rnd, w);
+    // Fight, sail, see whether that has opened up another shot, then go shopping.
+    for (; mem.phase < 4; mem.phase++) {
+      const a = [bestAttack, sail, bestAttack, spend][mem.phase](c);
+      if (a) return a;
+    }
+    return { t: 'end' };
+  }
+
+  // What a position is worth when looking ahead.
+  const E = { last: 45.1, port: 40.1, thing: 0.645, years: 3.71, f0: 0.608, f1: 0.97, f2: 1.12, f3: 1.7, f4: 3.29, works: 0.812, store: 0.479 };
+  /** Everything one player owns and can look forward to. */
+  function wealth(st, p) {
+    const P = st.players[p], G = A.G(st), ports = A.harbors(st, p);
+    if (!P.alive) return 0;
+    let n = 0;
+    for (const s of st.ships) if (s.p === p) n += power(s);
+    for (const s of st.structs) if (s.p === p) {
+      const f = 0.35 + 0.65 * s.hp / A.maxHp(s);
+      if (s.type === 'harbor') n += (ports.length === 1 ? E.last : E.port) * f;
+      else {
+        const y = A.yieldOf(G, s), T = A.STRUCTS[s.type];
+        n += f * (VALUE[s.type] * E.thing + (y ? E.years * y.reduce((m, v, r) => m + v * E['f' + r], 0) : 0) + (T.uses && s.on ? E.years * (A.level(s) + 0.4) * E['f' + T.makes] * E.works : 0));
+      }
+    }
+    return n + P.res.reduce((m, v, r) => m + Math.min(v, 14) * WORTH[r] * E.store, 0);
+  }
+  function verdict(st, p) {
+    if (st.winner >= 0) return st.winner === p ? 1e4 : -1e4;
+    if (!st.players[p].alive) return -1e4;
+    const all = st.players.map((_, i) => wealth(st, i)), them = all.filter((_, i) => i !== p && st.players[i].alive);
+    return all[p] - 0.5 * Math.max(...them) - 0.5 * them.reduce((a, b) => a + b, 0) / Math.sqrt(them.length);
+  }
+  const copy = (st) => ({ ...st, players: st.players.map((p) => ({ ...p, res: p.res.slice() })), ships: st.ships.map((s) => ({ ...s })), structs: st.structs.map((s) => ({ ...s })) });
+  const spotted = (st, p) => st.ships.filter((s) => s.p !== p && A.sees(st, p, s)).map((s) => s.id);
+
+  /** Try one style of turn, let the others answer, and see who is better off. */
+  function consider(st, mem, rnd, w) {
+    const me = st.cur, sim = copy(st), acts = [];
+    // Nobody can plan for a Manta they have not found.
+    sim.ships = sim.ships.filter((s) => A.sees(st, me, s));
+    // Expect everybody to play well.
+    sim.players.forEach((q) => { q.level = LEVELS.length - 1; });
+    const own = { ...fresh(), subs: mem.subs };
+    while (sim.cur === me && sim.winner < 0) { const a = step(sim, own, rnd, w); acts.push(a); A.apply(sim, a); }
+    // Everybody else gets one turn to answer, unless that turn finishes us.
+    while (sim.cur !== me && sim.winner < 0 && sim.players[me].alive) {
+      const q = sim.cur, theirs = fresh();
+      while (sim.cur === q && sim.winner < 0) A.apply(sim, step(sim, theirs, rnd, W));
+    }
+    return { v: verdict(sim, me), acts };
+  }
+
+  const ai = A.ai = {
+    W, E, LEVELS,
+    memory: fresh,
+    /** Think about the turn a little longer. True while there is more to consider.
+     *  Setting memory.enough makes it settle for the best plan so far. */
+    ponder(st, mem, rnd = Math.random) {
       const key = st.round + ':' + st.cur;
-      if (mem.key !== key) Object.assign(mem, { key, done: new Set(), claims: new Set(), steps: 0, bought: 0, prey: undefined });
-      if (mem.steps++ > 160) return { t: 'end' };
-      const c = context(st, mem, rnd);
-      return bestAttack(c) || sail(c) || spend(c) || { t: 'end' };
+      if (mem.key !== key) Object.assign(mem, fresh(), { key, subs: mem.subs });
+      if (mem.blunt || !LEVELS[st.players[st.cur].level]?.plans) return false;
+      const P = (mem.plan ||= { next: 0, best: null });
+      if (mem.enough && P.best) return false;
+      const k = P.next++, n = FIGHT.length;
+      if (k >= n + SPEND.length) return false;
+      const S = k < n ? [FIGHT[k]] : [P.best.S[0], SPEND[k - n]], t = consider(st, mem, rnd, styled(...S));
+      if (!P.best || t.v > P.best.v) P.best = { ...t, S };
+      return P.next < n + SPEND.length;
+    },
+    next(st, mem, rnd = Math.random) {
+      while (ai.ponder(st, mem, rnd));
+      const acts = mem.plan && mem.plan.best.acts;
+      if (acts && acts.length) {
+        // Something may turn up that was not in the plan. Then think again.
+        const a = acts.shift(), now = copy(st), known = new Set(spotted(st, st.cur));
+        try {
+          A.apply(now, a);
+          if (a.t !== 'end' && spotted(now, st.cur).some((id) => !known.has(id))) mem.plan = null;
+          return a;
+        } catch { mem.plan = null; mem.blunt = true; }
+      }
+      return step(st, mem, rnd, W);
     },
   };
 })();

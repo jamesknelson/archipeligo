@@ -77,8 +77,8 @@ b.warn { color: #ffa27f; }
 .unit > h3 { flex: 1; }
 .unit .btn { flex: none; }
 .facts { display: flex; flex-wrap: wrap; gap: 2px 12px; font-weight: 800; font-size: 14px; }
-.facts .bad { color: #ff8a66; } .facts .fine { color: #9fcf63; }
-.cards { display: flex; align-items: flex-start; gap: 8px; overflow-x: auto; padding: 2px 2px 7px; scrollbar-width: none; }
+.facts .bad, .sheet p .bad { color: #ff8a66; } .facts .fine { color: #9fcf63; }
+.cards { display: flex; align-items: stretch; gap: 8px; overflow-x: auto; padding: 2px 2px 7px; scrollbar-width: none; }
 .cards::-webkit-scrollbar { display: none; }
 .cards button { flex: 1 0 112px; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 6px 7px; border: 3px solid var(--seam); border-radius: 5px; background: var(--mist); font-weight: 800; font-size: 14px; line-height: 1.2; cursor: pointer; }
 .cards button.on { border-color: var(--ink); background: var(--me-light); color: var(--ink); }
@@ -223,7 +223,8 @@ th:first-child, td:first-child { text-align: left; }
   .seat { grid-template-columns: 34px 1.15fr 1.1fr 1fr; gap: 5px; }
   .seat img { width: 34px; height: 34px; }
   #card { padding: 16px; }
-  .dmg img { width: 25px; height: 25px; }
+  .dmg img { width: 22px; height: 22px; }
+  .dmg th, .dmg td { padding: 5px 1px; }
 }
 /* A phone on its side has very little height. */
 @media (max-height: 480px) and (min-width: 560px) {
