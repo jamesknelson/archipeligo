@@ -739,7 +739,7 @@
     $('bUndo').disabled = !mine || !S.undo.length;
     $('bBuild').classList.toggle('on', m.k === 'build');
     $('bShips').classList.toggle('on', m.k === 'launch');
-    $('bEnd').classList.toggle('done', mine && !waiting.length && st.round > 1 && !st.players[me].res.some((n) => n > 5));
+    $('bEnd').classList.toggle('done', mine && !waiting.some((s) => !s.auto) && st.round > 1 && !st.players[me].res.some((n) => n > 5));
 
     // Map highlights.
     const ui = R.ui;

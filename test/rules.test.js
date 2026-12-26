@@ -237,14 +237,14 @@ test('towers fire once a round: by themselves at whoever comes close, or when to
   foe.mp = 9; const next = near(st, foe, 1);
   assert.equal(shots(A.apply(st, { t: 'move', ship: foe.id, to: next })), 0, 'only once');
   A.apply(st, { t: 'move', ship: foe.id, to: by });
-  end(st);
-  assert.throws(() => A.apply(st, { t: 'attack', ship: gun.id, target: foe.id }), 'its shot is spent');
-  assert.equal(shots(end(st)), 0); assert(!gun.fired, 'reloaded at the end of its own turn');
-  end(st);
+  end(st); assert(!gun.fired, 'loaded again when its own turn starts');
   A.apply(st, { t: 'attack', ship: gun.id, target: foe.id }); assert.equal(foe.hp, 14, 'automatic towers can be aimed too');
   assert.equal(gun.hp, A.STRUCTS.tower.hp, 'and nobody answers them');
-  assert.equal(shots(end(st)), 0); end(st);
-  assert.equal(shots(end(st)), 0, 'a shot still unused is kept for their turn'); assert(!gun.fired);
+  assert.throws(() => A.apply(st, { t: 'attack', ship: gun.id, target: foe.id }), 'one shot');
+  assert.equal(shots(end(st)), 0); assert(gun.fired, 'a shot used is one less for their turn');
+  foe.mp = 9; A.apply(st, { t: 'move', ship: foe.id, to: next }); foe.mp = 9;
+  assert.equal(shots(A.apply(st, { t: 'move', ship: foe.id, to: by })), 0); end(st);
+  assert.equal(shots(end(st)), 0, 'a shot not used is kept for it'); assert(!gun.fired);
 });
 
 test('firing back takes the one shot a tower has', () => {
@@ -262,14 +262,16 @@ test('firing back takes the one shot a tower has', () => {
   gun.auto = true; gun.hp = 1; foe.shots = 1; assert.equal(A.preview(st, foe, gun).take, 0); assert.equal(shots(A.apply(st, { t: 'attack', ship: foe.id, target: gun.id })), 0); assert.equal(foe.hp, 14);
 });
 
-test('no tower fires twice before its owner has had another turn', () => {
+test('no tower fires twice between one turn of its owner and the next', () => {
   let some = 0;
   for (let g = 0; g < 4; g++) {
     const st = A.newGame({ seed: 40 + g, R: 4, players: [1, 2, 2].slice(g % 2).map((level) => ({ kind: 'ai', level })) }), mem = A.ai.memory(), rnd = A.rng(g), spent = new Map();
     while (st.winner < 0 && st.round < 30) {
-      const me = st.cur, a = A.ai.next(st, mem, rnd), guns = new Map(st.structs.filter((s) => s.auto !== undefined).map((s) => [s.id, s.p]));
-      for (const e of A.apply(st, a)) if (e.t === 'shot' && guns.has(e.from)) { assert(!spent.has(e.from), `seed ${40 + g}, round ${st.round}`); spent.set(e.from, guns.get(e.from)); some++; }
-      if (a.t === 'end') for (const [id, p] of spent) if (p === me) spent.delete(id);
+      const a = A.ai.next(st, mem, rnd), guns = new Map(st.structs.filter((s) => s.auto !== undefined).map((s) => [s.id, s.p]));
+      for (const e of A.apply(st, a)) {
+        if (e.t === 'shot' && guns.has(e.from)) { assert(!spent.has(e.from), `seed ${40 + g}, round ${st.round}`); spent.set(e.from, guns.get(e.from)); some++; }
+        if (e.t === 'turn') for (const [id, p] of spent) if (p === e.p) spent.delete(id);
+      }
     }
   }
   assert(some > 20);
@@ -285,12 +287,13 @@ test('towers under manual control wait for an order', () => {
   A.apply(st, { t: 'mode', id: gun.id }); end(st); assert.equal(foe.hp, 17, 'no second one by switching to automatic');
 });
 
-test('a new tower is ready once the turn is over', () => {
+test('a new tower is not loaded until the next turn of its owner', () => {
   const st = rich(make()), G = A.G(st), at = A.sites(st, 0, 'tower')[0];
   A.apply(st, { t: 'build', type: 'tower', at });
-  const gun = A.buildingAt(st, at); assert(gun.fired); ship(st, 1, 'gunboat', navOf(G, at).find((e) => !A.shipAt(st, e)));
+  const gun = A.buildingAt(st, at), foe = ship(st, 1, 'gunboat', navOf(G, at).find((e) => !A.shipAt(st, e))); assert(gun.fired);
   assert.equal(A.targets(st, gun).length, 0, 'it cannot be aimed on the turn it was built');
-  assert(!end(st).some((e) => e.t === 'shot'), 'nor does it fire by itself at the end of it'); assert(!gun.fired);
+  end(st); assert.equal(A.watching(st, foe).length, 0, 'nor does it guard anything in the turn after');
+  end(st); assert(!gun.fired); assert.equal(A.targets(st, gun).length, 1);
 });
 
 test('lasers burn buildings as well, launchers only reach ships and only over water', () => {

@@ -110,7 +110,7 @@
   }
   function makeStruct(st, p, type, at) {
     const T = A.STRUCTS[type], s = { id: st.nextId++, p, type, [type === 'locks' ? 'v' : 'tile']: at, hp: T.hp };
-    // Like a new ship, a new tower is not ready until the turn is over.
+    // Like a new ship, a new tower is not ready until its owner's next turn.
     if (T.hit) Object.assign(s, { auto: true, fired: true });
     if (T.uses) Object.assign(s, { on: true, run: 0 });
     return s;
@@ -375,7 +375,7 @@
     if (alive.length === 1) { st.winner = alive[0]; ev.push({ t: 'win', p: st.winner }); }
   }
 
-  /** A tower lets fly by itself. That was its shot until its owner's next turn ends. */
+  /** A tower lets fly by itself. That was its shot until its owner's next turn. */
   function volley(st, w, target, ev) {
     const dmg = Math.min(A.damage(A.G(st), w, target), target.hp);
     w.fired = true;
@@ -457,7 +457,6 @@
     },
     end(st, a, ev) {
       const me = st.cur;
-      for (const w of st.structs) if (w.p === me && w.fired) w.fired = false;
       const made = runWorks(st, me, st.players[me].res);
       for (const m of made) m.s.run = Math.min(A.RAMP * (A.TOP - 1), m.s.run + 1);
       if (made.length) ev.push({ t: 'works', p: me, list: made.map(({ s, r, n }) => ({ id: s.id, r, n })) });
@@ -495,6 +494,7 @@
     const healed = [];
     for (const s of st.structs) {
       if (s.p !== p) continue;
+      if (s.fired) s.fired = false;
       if (s.hp < A.maxHp(s)) { s.hp++; healed.push({ id: s.id, n: 1, hp: s.hp }); }
     }
     const docks = new Set(A.harbors(st, p).flatMap((w) => G.tiles[w.tile].e)), helpers = st.ships.filter((s) => s.p === p && A.SHIPS[s.type].heals);
