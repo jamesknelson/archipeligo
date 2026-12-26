@@ -49,7 +49,7 @@
     concentrator: { cost: [0, 5, 4, 4, 0], hp: 12, kind: 'works', expert: true, uses: [0, 0, 1, 1, 0], makes: 4 },
     tower:        { cost: [0, 5, 0, 0, 0], hp: 10, kind: 'tower', range: 2, ret: 2, hit: 3, weapon: 'torpedo' },
     laser:        { cost: [0, 5, 2, 3, 2], hp: 14, kind: 'tower', expert: true, range: 3, ret: 3, hit: 6, land: 4, weapon: 'laser' },
-    locks:        { cost: [0, 4, 0, 1, 0], hp: 14, kind: 'tower', range: 1, ret: 2, weapon: 'cannon' },
+    locks:        { cost: [0, 4, 0, 1, 0], hp: 14, kind: 'tower' },
   };
   A.STRUCT_TYPES = Object.keys(A.STRUCTS);
   A.KINDS = ['harbor', 'tower', 'works'];

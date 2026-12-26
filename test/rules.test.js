@@ -84,6 +84,8 @@ test('one ship per edge; enemies block all but Mantas; locks block all but their
   assert.equal(A.reach(st, mine, 1).size, all);
   gate.p = 1; struct(st, 1, 'locks', b);
   assert.equal(A.reach(st, mine, 9).size, 1, 'two locks trap a ship');
+  const gun = ship(st, 0, 'gunboat', mine.e);
+  assert.equal(A.aimAt(st, gun, gate), 'ok'); assert.equal(A.preview(st, gun, gate).take, 0, 'locks have nothing to fire back with');
 });
 
 test('Mantas stay hidden until they fire or sonar finds them', () => {

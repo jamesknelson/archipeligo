@@ -30,7 +30,7 @@
     d_concentrator: ['On uranium, by an Engineer. When you end your turn, turns 1 nanite and 1 oil into uranium. Makes more the longer it runs.', '建設船がウラン鉱床に建設。ターン終了時、ナノマシン1と石油1をウランに変える。動かし続けるほど生産量が増える。'],
     d_tower: ['On coastal land. Hits a ship within {r} edges for {n}. Any land in between stops the torpedo.', '海に面した陸に建設。{r}辺以内の船1隻に{n}ダメージ。間に陸があると魚雷は届かない。'],
     d_laser: ['On land, by an Engineer. Within {r} edges, hits a ship for {n} or a building for {m}. Only mountains stop it.', '建設船が陸に建設。{r}辺以内の船1隻に{n}、または建物1つに{m}ダメージ。さえぎるのは山だけ。'],
-    d_locks: ['In a passage between two pieces of land. Only your own ships can pass.', '陸と陸の間の水路に建設。自分の船だけが通れる。'],
+    d_locks: ['In a passage between two pieces of land. Only your own ships can pass. Sturdy, but unarmed.', '陸と陸の間の水路に建設。自分の船だけが通れる。頑丈だが武装はない。'],
 
     // tiles
     t_mount: ['Mountain', '山'], t_land: ['Wasteland', '荒れ地'], t_city: ['Ruined city', '廃墟の街'], t_sunk: ['Sunken city', '水没した街'], t_sea: ['Open sea', '海'],
@@ -160,7 +160,7 @@
     h_build2: ['Away from a harbor the Skiff does the work: one job a turn, and then it cannot sail on. An Engineer can do two. Tap a factory or concentrator to switch it on or off.', '港から離れた場所ではスキフが作業します。作業は1ターンに1回で、そのあとはもう動けません。建設船は1ターンに2回作業できます。工場や濃縮施設をタップすると、稼働と停止を切り替えられます。'],
     h_guns: ['Torpedo launchers and laser towers fire once a round and reload when your turn ends; the lamp shows which are loaded. On automatic, they fire at the first enemy ship to stop in range during someone else\u2019s turn. If they still have their shot on your turn, tap one to aim it yourself, or it fires at the nearest enemy when you end your turn. On manual, they wait for you.', '魚雷発射台とレーザー塔は1ラウンドに1回撃てて、自分のターン終了時に装填されます。ランプがついていれば装填済みです。自動なら、ほかの人の番に射程内で止まった最初の敵の船を撃ちます。自分の番にまだ撃っていなければ、タップして自分で狙えます。狙わなければ、ターン終了時に最も近い敵を撃ちます。手動なら、指示があるまで撃ちません。'],
     h_ships: ['Ships', '船'],
-    h_ships1: ['A target that survives fires back if it can reach you; ships do so at half strength. Nobody can fire back at a tower, or at a Manta they had not found.', '生き残った相手は、届く距離なら反撃します。船の反撃は半分の威力です。塔や、見つけていないマンタには反撃できません。'],
+    h_ships1: ['An armed target that survives fires back if it can reach you; ships do so at half strength. Nobody can fire back at a tower, or at a Manta they had not found.', '武装した相手が生き残ると、届く距離なら反撃します。船の反撃は半分の威力です。塔や、見つけていないマンタには反撃できません。'],
     h_sub: ['A hidden Manta shows up when it fires, and stays visible until its next turn. Sentinels and other Mantas find it within {n} edges, and harbors within {m}.', '隠れたマンタは攻撃すると姿を現し、次の自分の番まで見えたままになります。センチネルとほかのマンタは{n}辺以内、港は{m}辺以内のマンタを見つけられます。'],
     h_ships2: ['Ships beside your harbor regain {n} hull each turn; structures regain 1. Whoever destroys something salvages about half its cost.', '自分の港に接する船は毎ターン耐久が{n}、建物は1回復します。撃破した側はコストの約半分を回収します。'],
     h_dmg: ['Damage by attacker (rows) and target', 'ダメージ表（行が攻撃側）'],
