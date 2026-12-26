@@ -148,6 +148,7 @@
     h_climb2: ['Factories and concentrators do their work when you end your turn, using what you have left. They make 1 a turn at first, 2 after {n} turns of running, then 3. Every hit costs them a level, so guard yours and raid theirs.', '工場と濃縮施設は、ターン終了時に残っている資源を使って動きます。生産量は最初は毎ターン1、{n}ターン動かすと2、さらに続けると3になります。攻撃を受けるたびに1段階下がります。自分の施設は守り、敵の施設を狙いましょう。'],
     h_turn: ['Your turn', '自分の番'],
     h_turn1: ['Resources arrive first and the fleet eats. Then sail, fight and build in any order. Each ship can move and then fire; firing ends its movement. Undo takes back what you did this turn, except once you have found a hidden Manta.', 'まず資源が届き、艦隊がケルプを消費します。その後は移動・攻撃・建設を好きな順に行えます。船は移動してから攻撃でき、攻撃するともう動けません。このターンの操作は元に戻せますが、隠れたマンタを見つけた後は、それより前には戻せません。'],
+    h_turn2: ['Going first is an advantage, so everybody else starts with a second Skiff. A third player also gets 2 more scrap, and a fourth 4 more.', '先手は有利なので、ほかのプレイヤーは最初からスキフを2隻持っています。さらに、3番手はスクラップが2、4番手は4多い状態で始まります。'],
     h_kelp: ['Kelp feeds the fleet', 'ケルプは艦隊の食料'],
     h_kelp1: ['Every ship eats kelp each turn, big ones more. When you run short, every ship loses 1 hull and none are repaired. It gets worse by 1 for each hungry turn in a row.', '船は毎ターン、ケルプを消費します。大きな船ほど多く食べます。足りなくなると全艦の耐久が1減り、修理もできません。不足が続くと、減る量は毎ターン1ずつ増えます。'],
     h_water: ['Channels, locks and mountains', '水路・水門・山'],

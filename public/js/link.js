@@ -5,10 +5,11 @@
  * map is not included: it is rebuilt from its seed. Numbers are packed bit by
  * bit, six bits to a character.
  *
- *   c + check (3) + packed bits + z
+ *   d + check (3) + packed bits + z
  *
  * The first letter is the format: change it whenever the layout below changes.
- * Links that start with b are from before there were Engineers. They still open.
+ * Links that start with b are from before there were Engineers, and c from before
+ * games remembered which edition of the maps they use. They still open.
  * The z is there because some apps drop a "-" or "_" from the end of a link.
  * When shared, a dot goes in after every 100 characters (A.link.airy): Apple's
  * Messages cuts a link in two if more than 301 letters and digits come in a row.
@@ -17,9 +18,10 @@
 (function () {
   const A = globalThis.Archi;
   const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-  const FORMAT = 'c', LAST = 'z';   // 'a' was the first edition, now in v1/
+  const FORMAT = 'd', LAST = 'z';   // 'a' was the first edition, now in v1/
   // Ships by number. New ones go at the end. The first eight fit in three bits, as they had to in 'b'.
   const SHIPS = ['skiff', 'gunboat', 'support', 'manta', 'sentinel', 'disrupter', 'mothership', 'leviathan', 'engineer', 'ironclad'];
+  const numbered = (format) => format > 'c';   // does it say which edition of the maps?
   const shipBits = (format) => (format === 'b' ? 3 : 4);
   const TYPES = ['move', 'attack', 'build', 'scrap', 'mode', 'launch', 'end'];
   const RES = [0, 1, 2, 3, 4];
@@ -89,6 +91,7 @@
   function putState(w, st, format = FORMAT) {
     const G = A.G(st), seat = bitsFor(st.players.length);
     w.put(st.R - 4, 2); w.put(st.players.length - 2, 2); w.put(st.seed, 30);
+    if (numbered(format)) w.num(A.mapsOf(st));
     w.put(mapPrint(G), 14);
     w.num(st.round); w.put(st.cur, seat); w.num(st.nextId);
     for (const p of st.players) {
@@ -118,11 +121,12 @@
   const getShip = (r, format) => { const type = SHIPS[r.put(shipBits(format))]; ok(type); return type; };
 
   function getState(r, format) {
-    const R = r.put(2) + 4, n = r.put(2) + 2, seed = r.put(30), print = r.put(14);
+    const R = r.put(2) + 4, n = r.put(2) + 2, seed = r.put(30), maps = numbered(format) ? r.num() : A.mapsOf({ seed }), print = r.put(14);
     ok(n <= 4);
-    const G = A.board(seed, R, n);
+    if (maps > A.MAPS) fail('version');
+    const G = A.board(seed, R, n, maps);
     if (mapPrint(G) !== print) fail('version');
-    const st = { v: 4, seed, R, round: r.num(), cur: r.idx(n), nextId: r.num(), winner: -1, players: [], ships: [], structs: [] };
+    const st = { v: 4, seed, R, maps, round: r.num(), cur: r.idx(n), nextId: r.num(), winner: -1, players: [], ships: [], structs: [] };
     for (let i = 0; i < n; i++) {
       const p = { kind: r.put(1) ? 'human' : 'ai', level: r.idx(4), lang: r.put(1) ? 'ja' : 'en', color: r.put(2), alive: !!r.put(1) };
       p.kills = r.num(); p.lost = r.num(); p.hunger = r.num();
@@ -228,7 +232,7 @@
     unpack(code) {
       code = code.replaceAll('.', '');
       const format = code[0];
-      if (format !== FORMAT && format !== 'b') fail(/^[ad-y][\w-]{40,}z$/.test(code) ? 'version' : 'broken');
+      if (!['b', 'c', FORMAT].includes(format)) fail(/^[ae-y][\w-]{40,}z$/.test(code) ? 'version' : 'broken');
       ok(/^[\w-]{8,}$/.test(code) && code.at(-1) === LAST);
       const body = code.slice(4, -1);
       ok(short(body, 18) === [...code.slice(1, 4)].reduce((n, c) => n * 64 + ABC.indexOf(c), 0));

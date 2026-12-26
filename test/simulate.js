@@ -12,7 +12,7 @@ const FIRSTS = ['rig', 'factory', 'concentrator', 'mothership', 'leviathan'];
 
 function play([size, n], g) {
   const rnd = A.rng(1000 + g), built = {}, first = {}, killed = {};
-  const st = A.newGame({ seed: A.FAIR + 77 + g * 13, R: A.SIZES[size], players: Array.from({ length: n }, () => ({ kind: 'ai', level: +(process.argv[5] ?? 2) })) });
+  const st = A.newGame({ seed: 77 + g * 13, R: A.SIZES[size], players: Array.from({ length: n }, () => ({ kind: 'ai', level: +(process.argv[5] ?? 2) })) });
   const mem = A.ai.memory(), r = { built, first, killed, slow: 0, hungry: 0, turns: 0, out: 0 };
   // Who was making the most nanites and uranium half way through?
   const lead = [];

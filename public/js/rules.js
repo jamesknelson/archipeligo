@@ -77,8 +77,8 @@
 
   let map = null, of = {};
   A.G = function (st) {
-    const n = st.players.length;
-    if (st.seed !== of.seed || st.R !== of.R || n !== of.n) { map = A.board(st.seed, st.R, n); of = { seed: st.seed, R: st.R, n }; }
+    const n = st.players.length, maps = A.mapsOf(st);
+    if (st.seed !== of.seed || st.R !== of.R || n !== of.n || maps !== of.maps) { map = A.board(st.seed, st.R, n, maps); of = { seed: st.seed, R: st.R, n, maps }; }
     return map;
   };
   A.isShip = (u) => u.e !== undefined;
@@ -88,18 +88,20 @@
 
   A.newGame = function ({ seed, R, players }) {
     const st = {
-      v: 4, seed, R, cur: 0, round: 1, nextId: 1, winner: -1,
+      v: 4, seed, R, maps: A.MAPS, cur: 0, round: 1, nextId: 1, winner: -1,
       ships: [], structs: [],
       players: players.map((p, i) => ({
         name: p.name || '', kind: p.kind, level: p.level ?? 1, lang: p.lang || 'en',
         color: p.color ?? i, alive: true, kills: 0, lost: 0, hunger: 0,
-        res: [5, 10, 0, 0, 0],
+        res: [5, 10 + 2 * Math.max(0, i - 1), 0, 0, 0],
       })),
     };
     const G = A.G(st);
     G.starts.forEach((tile, p) => {
       st.structs.push(makeStruct(st, p, 'harbor', tile));
-      st.ships.push(makeShip(st, p, 'skiff', A.slip(G, tile), true));
+      // Going first is worth a lot: without this, seven games in ten. A second Skiff for
+      // everybody else makes up for it, and a little scrap for those who wait longest.
+      A.slips(G, tile).slice(0, p ? 2 : 1).forEach((e) => st.ships.push(makeShip(st, p, 'skiff', e, true)));
     });
     return st;
   };

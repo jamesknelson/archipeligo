@@ -17,7 +17,7 @@ const end = (st) => A.apply(st, { t: 'end' });
 
 test('boards follow the water rules and keep open sea', () => {
   for (let k = 1; k <= 50; k++) for (const R of [4, 5]) {
-    const G = A.board(k <= 25 ? k : A.FAIR + k, R, 4), size = {};
+    const G = A.board(k, R, 4, k % 3), size = {};
     for (const t of G.tiles) if (t.ring === R) assert(!t.land, 'the outside ring is water');
     for (const e of G.edges) {
       const land = e.t.filter((t) => G.tiles[t].land).length;
@@ -33,7 +33,7 @@ test('boards follow the water rules and keep open sea', () => {
 
 test('resources lie where they should, and everyone starts in the ruins of a city', () => {
   for (let k = 1; k <= 50; k++) for (const n of [2, 3, 4]) {
-    const G = A.board(k <= 25 ? k : A.FAIR + k, n > 2 ? 5 : 4, n);
+    const G = A.board(k, n > 2 ? 5 : 4, n);
     for (const t of G.tiles) {
       const [kelp, scrap, oil, nanites, uranium] = t.res;
       assert(!nanites, 'nanites are only ever made');
@@ -54,34 +54,48 @@ test('resources lie where they should, and everyone starts in the ruins of a cit
 
 test('new maps are fair', () => {
   for (const R of Object.values(A.SIZES)) for (const n of [2, 3, 4]) {
-    let gap = 0, rich = 0;
+    let gap = 0, rich = 0, near = 0;
     for (let k = 1; k <= 25; k++) {
-      const st = make(A.FAIR + k * 101, n, R), G = A.G(st), own = Array(n).fill(0);
+      const st = make(k * 101, n, R), G = A.G(st), own = Array(n).fill(0), best = Array(n).fill(0);
       for (const s of st.ships) for (const e of A.reach(st, s).keys()) for (const t of G.edges[e].t) assert(G.tiles[t].res[1] < 3, 'the best scrap is out of reach in the first turn');
       for (const t of G.tiles) {
         const far = G.starts.map((s) => A.tileDist(G, s, t.i)), least = Math.min(...far), who = far.flatMap((d, p) => (d === least ? [p] : []));
-        for (const p of who) own[p] += t.res[1] / who.length;
+        for (const p of who) { own[p] += t.res[1] / who.length; if (t.res[1] >= 3) best[p] += 1 / who.length; }
         rich += t.res[1] >= 3;
       }
+      near += Math.max(...best) - Math.min(...best);
       gap += (Math.max(...own) - Math.min(...own)) / 25;
     }
     assert(gap < 6, `every side has about as much scrap: ${R} ${n} ${gap}`);
-    if (n === 2) assert(rich > 25, 'there is still something to race for');
+    assert(near <= 2, `as many of the best sites on every side, never one to spare: ${R} ${n} ${near}`);
+    if (n === 2) assert(rich >= 45, 'and with two players there nearly always are some');
   }
 });
 
+test('whoever goes later starts with a little more', () => {
+  const st = make(5, 4, 5), G = A.G(st);
+  assert.deepEqual(st.players.map((_, p) => st.ships.filter((s) => s.p === p && s.type === 'skiff').length), [1, 2, 2, 2]);
+  assert.deepEqual(st.players.map((p) => p.res[1]), [10, 10, 12, 14]);
+  assert.equal(new Set(st.ships.map((s) => s.e)).size, st.ships.length, 'nobody shares an edge');
+  for (const s of st.ships) assert(G.edges[s.e].nav && G.tiles[G.starts[s.p]].e.includes(s.e) && s.mp === A.SHIPS.skiff.move && s.shots, 'ready beside its harbor');
+});
+
 test('the same seed gives the same board', () => {
-  const key = () => JSON.stringify(A.board(A.FAIR + 99, 4, 2).tiles), a = key();
+  const key = () => JSON.stringify(A.board(99, 4, 2).tiles), a = key();
   for (let i = 0; i < 6; i++) A.board(i + 200, 4, 2); // push it out of the cache
   assert.equal(key(), a);
 });
 
 // Devices share a seed, not a map. If this fails, saved games and links made
-// before your change will open on a different map.
+// before your change will open on a different map: add an edition instead (A.MAPS).
 test('maps have not changed', () => {
   const print = (...a) => createHash('sha256').update(JSON.stringify([A.board(...a).starts, A.board(...a).tiles.map((t) => [t.land, t.mount, t.res])])).digest('hex').slice(0, 12);
-  assert.deepEqual([print(1, 4, 2), print(22, 5, 3), print(333, 6, 4), print(4444, 7, 4)], ['ca09d2b61ff5', 'a488ff05bee5', '9da8a4706a16', '430684fe6dee']);
-  assert.deepEqual([print(A.FAIR + 1, 4, 2), print(A.FAIR + 22, 5, 3), print(A.FAIR + 333, 6, 4), print(2 ** 30 - 1, 7, 4)], ['7ae309f4925b', '2df492a50719', 'dbe4ac3bf4d3', '5024d622cb9a']);
+  assert.deepEqual([print(1, 4, 2, 0), print(22, 5, 3, 0), print(333, 6, 4, 0), print(4444, 7, 4, 0)], ['ca09d2b61ff5', 'a488ff05bee5', '9da8a4706a16', '430684fe6dee']);
+  assert.deepEqual([print(1e9 + 1, 4, 2, 1), print(1e9 + 22, 5, 3, 1), print(1e9 + 333, 6, 4, 1), print(2 ** 30 - 1, 7, 4, 1)], ['7ae309f4925b', '2df492a50719', 'dbe4ac3bf4d3', '5024d622cb9a']);
+  assert.deepEqual([print(1, 4, 2, 2), print(22, 5, 3, 2), print(333, 6, 4, 2), print(4444, 7, 4, 2)], ['527fba8167a1', 'd88960d4f8f5', '83d15250ce31', '50cfbe54298f']);
+  assert.equal(A.MAPS, 2, 'a new edition needs a line here');
+  // Games from before they remembered their edition.
+  assert.deepEqual([{ seed: 5 }, { seed: 1e9 + 5 }, { seed: 5, maps: 2 }].map(A.mapsOf), [0, 1, 2]);
 });
 
 test('one ship per edge; enemies block all but Mantas; locks block all but their owner', () => {
@@ -152,7 +166,7 @@ test('concentrators and lasers take an Engineer, made from a Skiff in harbor', (
   s.shots = 0; assert.throws(() => A.apply(st, refit), 'not after it has done something else'); s.shots = 1;
   s.hp = 2; s.e = navOf(G, spring.i)[0]; assert.throws(() => A.apply(st, { ...refit, e: s.e }), 'only in harbor'); s.e = refit.e;
   A.apply(st, refit);
-  assert.equal(st.ships.length, 2, 'no new ship'); assert.equal(s.type, 'engineer'); assert.equal(s.hp, 3, 'the damage stays');
+  assert.equal(st.ships.length, 3, 'no new ship'); assert.equal(s.type, 'engineer'); assert.equal(s.hp, 3, 'the damage stays');
   assert.deepEqual(st.players[0].res, A.SHIPS.engineer.cost.map((c) => 90 - c));
   assert.deepEqual(A.sites(st, 0, 'laser'), [], 'the work takes the rest of the turn'); end(st); end(st);
   assert.deepEqual(A.targets(st, s), []); assert.equal(s.shots, 2);

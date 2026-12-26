@@ -10,7 +10,7 @@ import A from './load.js';
 const [ref = 'HEAD', now = 2, then = 2, maps = 40, size = 'small', players = 2] = process.argv.slice(2), n = +players;
 
 function play({ map, seat }, ais) {
-  const st = A.newGame({ seed: A.FAIR + 5000 + map * 13, R: A.SIZES[size], players: Array.from({ length: n }, (_, i) => ({ kind: 'ai', level: +(i === seat ? now : then) })) });
+  const st = A.newGame({ seed: 5000 + map * 13, R: A.SIZES[size], players: Array.from({ length: n }, (_, i) => ({ kind: 'ai', level: +(i === seat ? now : then) })) });
   const rnd = A.rng(map * 7 + seat), mem = st.players.map((_, i) => ais[+(i !== seat)].memory());
   while (st.winner < 0 && st.round < 120) A.apply(st, ais[+(st.cur !== seat)].next(st, mem[st.cur], rnd));
   return { won: st.winner === seat, over: st.winner >= 0, round: st.round };

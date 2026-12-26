@@ -9,7 +9,7 @@
     set(k, v) { try { localStorage.setItem('archipeligo.' + k, JSON.stringify(v)); } catch { /* private mode */ } },
     del(k) { try { localStorage.removeItem('archipeligo.' + k); } catch { /* private mode */ } },
   };
-  const newSeed = () => A.FAIR + Math.floor(Math.random() * (2 ** 30 - A.FAIR));
+  const newSeed = () => Math.floor(Math.random() * 2 ** 30);
 
   // mode.k: none | ship (one of mine) | info (someone else's) | tile | build | launch
   const S = { st: null, mode: { k: 'none' }, busy: false, token: 0, undo: [], viewer: 0, dialog: null, playing: false,
@@ -1157,7 +1157,7 @@
         <h3>${T('h_climb')}</h3><p>${T('h_climb1')}</p>
         <div class="steps">${step([1, '→', 'rig', '→', 2])}${step([1, '+', 2, '→', 'factory', '→', 3])}${step([3, '+', 2, '→', 'concentrator', '→', 4])}</div>
         <p>${T('h_climb2', { n: A.RAMP })}</p>
-        <h3>${T('h_turn')}</h3><p>${T('h_turn1')}</p>
+        <h3>${T('h_turn')}</h3><p>${T('h_turn1')}</p><p>${T('h_turn2')}</p>
         <h3>${T('h_kelp')}</h3><p>${T('h_kelp1')}</p>
         <h3>${T('h_build')}</h3><p>${T('h_build1')}</p><p>${T('h_build2')}</p><p>${T('h_guns')}</p>
         <div class="list">${A.STRUCT_TYPES.map((t) => item('struct', t, [T('hull') + ' ' + A.STRUCTS[t].hp])).join('')}</div>

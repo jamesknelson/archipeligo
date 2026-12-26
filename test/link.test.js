@@ -35,7 +35,7 @@ function relay(seed, R, n, each, limit = 110) {
 test('games survive being passed by link', () => {
   let longest = 0, done = 0;
   for (const [R, n, games] of [[4, 2, 5], [5, 3, 2], [5, 4, 2], [7, 4, 1]])
-    for (let g = 0; g < games; g++) done += relay((g % 2 ? 0 : A.FAIR) + 100 + g * 17 + n, R, n, (c) => { longest = Math.max(longest, c.length); assert.match(c, /^c[\w-]+z$/); }).winner >= 0;
+    for (let g = 0; g < games; g++) done += relay(100 + g * 17 + n, R, n, (c) => { longest = Math.max(longest, c.length); assert.match(c, /^d[\w-]+z$/); }).winner >= 0;
   assert(done >= 8, 'most games finish: ' + done);
   assert(longest < 3000, 'links stay short: ' + longest);
 });
@@ -83,6 +83,18 @@ test('links from before there were Engineers still open', () => {
   // It goes on as a link of today's.
   const next = A.link.unpack(A.link.pack({ id: 99, base: g.base, log: g.log }, st));
   assert(!next.changed); assert.deepStrictEqual(plain(next.final), plain(st));
+});
+
+// Made on the first day of fair maps, before games remembered their edition.
+const FAIR = 'cpTWil-eYD-6QLapYCLRAABVAAAZDbGF1ZGWmAACqAAAAhAnRKhQeRKhBBawULQlRzRkRtBKGbCoz';
+test('links from before games remembered their map still open, on the same map', () => {
+  const g = A.link.unpack(FAIR), st = g.final;
+  assert(!g.changed); assert.equal(st.maps, 1); assert.equal(st.players[0].name, 'Claude'); assert.equal(st.cur, 1);
+  const next = A.link.unpack(A.link.pack({ id: g.id, base: g.base, log: g.log }, st));
+  assert(!next.changed); assert.deepStrictEqual(plain(next.final), plain(st));
+  // So do games saved in the browser.
+  const saved = plain(st); delete saved.maps;
+  assert.equal(A.G(saved), A.G(st)); assert(A.link.same(saved, st));
 });
 
 test('shared links have no run of characters long enough for Messages to cut', () => {
