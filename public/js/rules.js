@@ -99,7 +99,7 @@
     const G = A.G(st);
     G.starts.forEach((tile, p) => {
       st.structs.push(makeStruct(st, p, 'harbor', tile));
-      st.ships.push(makeShip(st, p, 'skiff', G.tiles[tile].e.find((e) => G.edges[e].nav), true));
+      st.ships.push(makeShip(st, p, 'skiff', A.slip(G, tile), true));
     });
     return st;
   };

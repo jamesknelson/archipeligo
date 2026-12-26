@@ -35,7 +35,7 @@ function relay(seed, R, n, each, limit = 110) {
 test('games survive being passed by link', () => {
   let longest = 0, done = 0;
   for (const [R, n, games] of [[4, 2, 5], [5, 3, 2], [5, 4, 2], [7, 4, 1]])
-    for (let g = 0; g < games; g++) done += relay(100 + g * 17 + n, R, n, (c) => { longest = Math.max(longest, c.length); assert.match(c, /^c[\w-]+z$/); }).winner >= 0;
+    for (let g = 0; g < games; g++) done += relay((g % 2 ? 0 : A.FAIR) + 100 + g * 17 + n, R, n, (c) => { longest = Math.max(longest, c.length); assert.match(c, /^c[\w-]+z$/); }).winner >= 0;
   assert(done >= 8, 'most games finish: ' + done);
   assert(longest < 3000, 'links stay short: ' + longest);
 });

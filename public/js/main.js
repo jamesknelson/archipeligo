@@ -9,7 +9,7 @@
     set(k, v) { try { localStorage.setItem('archipeligo.' + k, JSON.stringify(v)); } catch { /* private mode */ } },
     del(k) { try { localStorage.removeItem('archipeligo.' + k); } catch { /* private mode */ } },
   };
-  const newSeed = () => Math.floor(Math.random() * 1e9);
+  const newSeed = () => A.FAIR + Math.floor(Math.random() * (2 ** 30 - A.FAIR));
 
   // mode.k: none | ship (one of mine) | info (someone else's) | tile | build | launch
   const S = { st: null, mode: { k: 'none' }, busy: false, token: 0, undo: [], viewer: 0, dialog: null, playing: false,

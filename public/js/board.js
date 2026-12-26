@@ -4,13 +4,23 @@
  * Everything here is a pure function of (seed, radius, players), so a saved
  * game only has to remember those three numbers. It must come out the same in
  * every browser, because games are passed between devices: never let a sort
- * draw random numbers, since each browser compares in its own order.
+ * draw random numbers, since each browser compares in its own order, and never
+ * use Math.pow and the like, which may differ in the last digit.
  */
 (function () {
   const A = (globalThis.Archi = globalThis.Archi || {});
 
   A.RES = ['kelp', 'scrap', 'oil', 'nanites', 'uranium'];
   const KELP = 0, SCRAP = 1, OIL = 2, URANIUM = 4;
+
+  /** New games draw their seed from here on (links have room for 2 ** 30). Smaller
+   *  seeds belong to games from before maps were made fair, and still give the
+   *  maps they always gave. */
+  A.FAIR = 1e9;
+  // How many ways to lay out the resources are tried, to find the fairest.
+  const TRIES = 40;
+  // As far as a Skiff sails in a turn.
+  const DAY = 5;
 
   A.rng = function (seed) {
     let a = seed >>> 0;
@@ -127,7 +137,7 @@
     return isle;
   }
 
-  function tryBoard(R, players, rnd) {
+  function tryBoard(R, players, rnd, fair) {
     const G = geometry(R);
     const { tiles, verts, edges } = G;
     const isle = growIslands(G, rnd);
@@ -170,7 +180,7 @@
 
     G.starts = pickStarts(G, players, rnd);
     if (!G.starts) return null;
-    placeResources(G, rnd);
+    if (fair) placeFairly(G, rnd); else placeResources(G, rnd);
 
     // Distances between vertices along edges, for weapon ranges.
     const N = verts.length, dist = new Uint8Array(N * N).fill(255), q = new Int32Array(N);
@@ -208,8 +218,9 @@
   /** What lies where. Scrap is what is left of the cities: every harbor stands
    *  in the middle of one, with more scattered about. Oil is never next to a
    *  starting harbor. Uranium is out at sea: one deposit on each player's side
-   *  and the rest to fight over. */
-  function placeResources(G, rnd) {
+   *  and the rest to fight over. For a fair map, "sail" is how far everything is
+   *  from each harbor, and "early" what can be reached in the very first turn. */
+  function placeResources(G, rnd, sail, early) {
     const { tiles } = G, starts = G.starts.map((i) => tiles[i]);
     const home = (t) => Math.min(...starts.map((s) => hexDist(s, t)));
     const roll = (n) => 1 + Math.floor(rnd() * n);
@@ -246,14 +257,17 @@
     for (const [gap, far] of [[3, 3], [2, 3], [2, 2], [1, 2]]) for (const t of deep) if (lodes.length < total && bare(t) && home(t) >= far && apart(t, gap)) lode(t);
 
     // Lost cities, away from everybody's.
-    const cores = [];
-    for (const t of shuffle(land.filter((t) => home(t) >= 3 && bare(t)), rnd)) {
-      if (cores.length >= Math.max(1, Math.round(tiles.length / 32))) break;
-      if (cores.some((c) => hexDist(c, t) < 3)) continue;
+    const cores = [], cities = Math.max(1, Math.round(tiles.length / 32));
+    const spaced = (t) => cores.every((c) => hexDist(c, t) >= 3);
+    const found = (t, size = 3) => {
       cores.push(t);
-      t.res[SCRAP] = 3;
+      t.res[SCRAP] = size;
       for (const n of t.n) if (n >= 0 && bare(tiles[n]) && home(tiles[n]) > 1 && shore(tiles[n]) && rnd() < 0.45) tiles[n].res[SCRAP] = roll(2);
-    }
+    };
+    const ground = shuffle(land.filter((t) => home(t) >= 3 && bare(t)), rnd);
+    if (sail) shareCities(ground.filter((t) => !early.has(t.i)), sail, cities, spaced, found);
+    // Where players sit too close together for that, what is left is smaller.
+    for (const t of ground) if (cores.length < cities && spaced(t) && bare(t)) found(t, sail ? 2 : 3);
     // Oil lies between and around the harbors, but never beside one.
     for (const t of inner) if (home(t) >= 2 && bare(t) && rnd() < 0.27) t.res[OIL] = roll(2);
     for (const s of starts) {
@@ -270,13 +284,84 @@
     }
   }
 
+  /** Where a harbor's first Skiff lies. */
+  A.slip = (G, tile) => G.tiles[tile].e.find((e) => G.edges[e].nav);
+
+  /** Steps by water from some edges to the shore of every tile. */
+  function voyage(G, from) {
+    const far = new Array(G.edges.length).fill(-1), queue = from.slice();
+    queue.forEach((e) => { far[e] = 0; });
+    for (let h = 0; h < queue.length; h++) {
+      const e = G.edges[queue[h]];
+      for (const v of [e.a, e.b]) for (const f of G.verts[v].e) if (G.edges[f].nav && far[f] < 0) { far[f] = far[e.i] + 1; queue.push(f); }
+    }
+    return G.tiles.map((t) => Math.min(99, ...t.e.filter((e) => G.edges[e].nav).map((e) => far[e])));
+  }
+
+  /** As many lost cities on everybody's own side, about as far from home, and
+   *  the rest where at least two players can race for them. */
+  function shareCities(ground, sail, cities, spaced, found) {
+    const lead = (t, p) => Math.min(...sail.filter((_, q) => q !== p).map((d) => d[t.i])) - sail[p][t.i];
+    let left = cities;
+    for (let k = Math.max(1, Math.floor(cities / sail.length)); k > 0; k--) {
+      const picks = [];
+      for (let p = 0; p < sail.length; p++) {
+        let best = null;
+        for (const t of ground) {
+          if (lead(t, p) < 3 || !spaced(t) || picks.some((o) => hexDist(o, t) < 3)) continue;
+          const off = p ? Math.abs(sail[p][t.i] - sail[0][picks[0].i]) : 0;
+          if (!best || off < best.off) best = { t, off };
+        }
+        if (!best) break;
+        picks.push(best.t);
+      }
+      // One for everybody, or for nobody.
+      if (picks.length < sail.length) break;
+      picks.forEach((t) => found(t));
+      left -= picks.length;
+    }
+    for (const t of ground) {
+      if (left <= 0) break;
+      const [a, b] = sail.map((d) => d[t.i]).sort((x, y) => x - y);
+      if (b - a <= 1 && spaced(t)) { found(t); left--; }
+    }
+  }
+
+  /** How much better off the best placed player is than the worst, over all resources. */
+  function gap(G, sail) {
+    const own = sail.map(() => [0, 0, 0, 0, 0]);
+    for (const t of G.tiles) {
+      if (!t.res.some(Boolean)) continue;
+      // Worth most to whoever is closest, and more the closer it is.
+      const pull = sail.map((d) => { let n = 1; for (let i = 0; i < d[t.i]; i++) n *= 0.75; return n; });
+      const sum = pull.reduce((a, b) => a + b, 0), near = 1 / (1 + Math.min(...sail.map((d) => d[t.i])) / 10);
+      pull.forEach((n, p) => t.res.forEach((r, k) => { own[p][k] += (r * near * n) / sum; }));
+    }
+    return [0.7, 1.5, 1, 0, 2].reduce((n, w, k) => n + w * (Math.max(...own.map((o) => o[k])) - Math.min(...own.map((o) => o[k]))), 0);
+  }
+
+  function placeFairly(G, rnd) {
+    const sail = G.starts.map((s) => voyage(G, G.tiles[s].e.filter((e) => G.edges[e].nav))), early = new Set();
+    for (const s of G.starts) voyage(G, [A.slip(G, s)]).forEach((d, i) => { if (d <= DAY) early.add(i); });
+    let best = null;
+    for (let i = 0; i < TRIES; i++) {
+      for (const t of G.tiles) { t.mount = false; t.res = [0, 0, 0, 0, 0]; }
+      placeResources(G, rnd, sail, early);
+      // Oil has to lie both on land and at sea.
+      const oil = G.tiles.filter((t) => t.res[OIL]), both = oil.some((t) => t.land) && oil.some((t) => !t.land);
+      const off = gap(G, sail) + (both ? 0 : 100);
+      if (!best || off < best.off) best = { off, tiles: G.tiles.map((t) => [t.mount, t.res]) };
+    }
+    G.tiles.forEach((t, i) => { [t.mount, t.res] = best.tiles[i]; });
+  }
+
   const cache = new Map();
   A.board = function (seed, R, players) {
     const key = seed + ':' + R + ':' + players;
     if (cache.has(key)) return cache.get(key);
     const rnd = A.rng(seed);
     let G = null;
-    for (let i = 0; i < 400 && !G; i++) G = tryBoard(R, players, rnd);
+    for (let i = 0; i < 400 && !G; i++) G = tryBoard(R, players, rnd, seed >= A.FAIR);
     if (!G) throw new Error('could not generate a board for ' + key);
     if (cache.size > 4) cache.clear();
     cache.set(key, G);
