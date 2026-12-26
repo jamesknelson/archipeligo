@@ -24,9 +24,9 @@
   const name = (i) => esc(plainName(i));
   const resImg = (r) => `<img src="${A.thumb('res', r)}" alt="${T(A.RES[r])}">`;
   const priceTag = (cost, have) => '<span class="price">' + cost.map((n, r) => (n ? `<span${have && have[r] < n ? ' class="lack"' : ''}>${resImg(r)}${n}</span>` : '')).join('') + '</span>';
-  const describe = (type) => T('d_' + type, { r: A.STRUCTS.tower.range });
-  const weaponName = (type) => T(A.SHIPS[type].weapon);
-  const typeName = (u) => T(u.deep ? 'deep' : u.type);
+  const describe = (type) => { const X = A.SHIPS[type] || A.STRUCTS[type]; return T('d_' + type, { r: X.range, n: X.hit || X.reach || A.SPOT }); };
+  const weaponName = (w) => T(w === 'laser' ? 'laserW' : w);
+  const typeName = (u) => T(u.type);
   const amounts = (y) => '<span class="price">' + y.map((n, r) => (n ? `<span>${resImg(r)}${n}</span>` : '')).join('') + '</span>';
 
   function setLang(lang) {
@@ -35,7 +35,7 @@
     document.querySelectorAll('[data-t]').forEach((el) => { el.textContent = T(el.dataset.t); });
     for (const id of ['lang', 'langTitle']) $(id).setAttribute('aria-label', T('language'));
     $('menuBtn').setAttribute('aria-label', T('menu'));
-    if (S.dialog) S.dialog();
+    if (S.dialog) { S.dialog(); $('card').querySelector('.globe')?.focus({ preventScroll: true }); }
     if (S.playing) refresh(); else drawSetup();
   }
 
@@ -69,7 +69,14 @@
       // Undo must not bring the old language back.
       S.undo = S.undo.map((j) => { const o = JSON.parse(j); o.players[S.viewer].lang = lang; return JSON.stringify(o); });
       if (S.replay) S.replay.final.players[S.viewer].lang = lang;
-      save();
+      if (S.link) {
+        const L = S.link;
+        store.set('tongue', { id: L.id, p: S.viewer, lang });
+        // A link made for where the game stands now has to carry the change.
+        if (!S.replay && (L.sent || S.st.winner >= 0)) { L.code = A.link.pack(L, S.st); setHash(L.code); }
+      }
+      // Until the replay is over this turn has not been seen, so it is not on the list yet.
+      if (!S.replay) save();
     } else {
       // Seats that still match the old interface language follow along.
       for (const s of cfg.seats) if (s.lang === opts.lang) s.lang = lang;
@@ -117,11 +124,14 @@
     R.fit(true);
   }
 
+  // Games begun before the rules changed live on in v1/, which reads the same storage.
+  const oldGames = () => canLink && (store.get('save') || Object.keys(store.get('links') || {}).length);
+
   function drawSetup() {
     const seg = (key, all) => `<div class="seg">${Object.keys(all).map((k) => `<button data-${key}="${k}" class="${cfg[key] === k ? 'on' : ''}" aria-pressed="${cfg[key] === k}">${T(k)}</button>`).join('')}</div>`;
     const pick = (i, key, list, label, cls = '') => `<select data-seat="${i}" data-key="${key}" aria-label="${T(label)}" class="${cls}">${list.map(([v, text, dis]) => `<option value="${v}" ${String(cfg.seats[i][key]) === String(v) ? 'selected' : ''} ${dis ? 'disabled' : ''}>${text}</option>`).join('')}</select>`;
     const count = active().length;
-    const save = store.get('save');
+    const save = store.get('game');
     $('setup').innerHTML = `
       <h1 class="logo" aria-label="archipeligo">${LOGO.map((l, i) => `<span aria-hidden="true" style="color:${i % 4 === 2 ? '#dc5532' : '#ddd3b8'};transform:translateY(${[0, 2, -1, 1][i % 4]}px) rotate(${[-2, 1, 0, 2, -1][i % 5]}deg)">${l}</span>`).join('')}</h1>
       <p class="tag">${T('tagline')}</p>
@@ -131,13 +141,14 @@
         <img src="${A.thumb('emblem', 0, i)}" alt="${T('color' + i)}">
         ${pick(i, 'kind', [['human', T('human')], ['ai', T('ai')], ['off', T('off'), s.kind !== 'off' && count <= 2]], 'players', s.kind === 'off' ? 'wide' : '')}
         ${s.kind === 'human' ? `<input data-seat="${i}" data-key="name" id="name${i}" maxlength="14" autocomplete="off" aria-label="${T('name')}" placeholder="${T('color' + i)}" value="${esc(s.name)}">${pick(i, 'lang', [['en', 'English'], ['ja', '日本語']], 'language')}` : ''}
-        ${s.kind === 'ai' ? pick(i, 'level', [0, 1, 2].map((n) => [n, T('level' + n)]), 'level', 'wide') : ''}
+        ${s.kind === 'ai' ? pick(i, 'level', [0, 1, 2].map((n) => [n, T('level' + n)]), 'skill', 'wide') : ''}
       </div>`).join('')}</div>
       ${canLink ? `<div class="row"><span class="lab">${T('taking')}</span><div class="seg">${[['', 'oneDevice'], ['1', 'byLink']].map(([v, k]) => `<button data-remote="${v}" class="${byLink() === !!v ? 'on' : ''}" aria-pressed="${byLink() === !!v}">${T(k)}</button>`).join('')}</div></div>` : ''}
       ${byLink() ? `<p class="note">${T('linkNote', { name: esc(calledIn(active().find((s) => s.kind === 'human'))) })}</p>` : ''}
       <div class="acts">
         <button class="btn go main" data-do="start">${T('start')}</button>
-        ${save && (save.v === 2 || save.v === 3) ? `<button class="btn on" data-do="resume" style="grid-column:1/-1">${T('resume')}</button>` : ''}
+        ${save && save.v === 4 ? `<button class="btn on" data-do="resume" style="grid-column:1/-1">${T('resume')}</button>` : ''}
+        ${oldGames() ? `<button class="btn" data-do="old" style="grid-column:1/-1">${T('oldGames')}</button>` : ''}
         <button class="btn" data-do="shuffle">${T('shuffle')}</button>
         <button class="btn" data-do="help">${T('howto')}</button>
       </div>`;
@@ -163,8 +174,9 @@
       keepCfg(); drawSetup(); preview();
     } else if (d.do === 'shuffle') { cfg.seed = newSeed(); preview(); }
     else if (d.do === 'help') help();
+    else if (d.do === 'old') location.href = 'v1/';
     else if (d.do === 'start') { keepCfg(); const st = A.newGame({ seed: cfg.seed, R: A.SIZES[cfg.size], players: active() }); begin(st, byLink() ? newLink(st) : null); }
-    else if (d.do === 'resume') begin(store.get('save'));
+    else if (d.do === 'resume') begin(store.get('game'));
   });
   $('setup').addEventListener('input', (ev) => {
     const { seat, key } = ev.target.dataset;
@@ -228,7 +240,7 @@
     else if (L && L.log.length > L.from && L.log.at(-1).t === 'end') stamp(false);
   }
 
-  function save() { if (S.link) keepLink(); else if (S.st.winner >= 0) store.del('save'); else store.set('save', S.st); }
+  function save() { if (S.link) keepLink(); else if (S.st.winner >= 0) store.del('game'); else store.set('game', S.st); }
 
   /** On a shared device, wait for the next person before going on. */
   function greet(p) {
@@ -238,7 +250,7 @@
       A.audio.sfx('turn');
       open((c) => {
         c.className = 'mid';
-        c.innerHTML = `<img class="big" src="${A.thumb('emblem', 0, S.st.players[p].color, 104)}" alt=""><h2>${T('passTo', { name: name(p) })}</h2><p>${T('round', { n: S.st.round })} · ${T('portCount', { n: A.ports(S.st, p).length })}</p>
+        c.innerHTML = `<img class="big" src="${A.thumb('emblem', 0, S.st.players[p].color, 104)}" alt=""><h2>${T('passTo', { name: name(p) })}</h2><p>${T('round', { n: S.st.round })} · ${T('portCount', { n: A.harbors(S.st, p).length })}</p>
           <div class="stack"><button class="btn go" data-do="close">${T('ready')}</button></div>`;
       }, { onClose: ok, locked: true });
     });
@@ -261,8 +273,8 @@
       } else if (e.t === 'win') { victory(e.p); }
       else {
         if (e.t === 'out') toast(T('out', { name: plainName(e.p) }), 3500);
-        if (e.t === 'trade') A.audio.sfx('trade');
-        if (e.t === 'portLost' && e.left === 1) toast(T('lastPort', { name: plainName(e.p) }), 3500);
+        if (e.t === 'mode') A.audio.sfx('tap');
+        if (e.t === 'harborLost' && e.left === 1) toast(T('lastPort', { name: plainName(e.p) }), 3500);
         if (e.t === 'hunger' && e.p === S.viewer) toast(T('starving', { n: e.n }), 4000);
         await R.play(e);
       }
@@ -294,11 +306,13 @@
   /** Carry out one action for the human whose turn it is. */
   async function act(action) {
     if (S.busy || !isMine()) return;
-    const tok = S.token, before = JSON.stringify(S.st);
+    const tok = S.token, me = S.st.cur, before = JSON.stringify(S.st), hidden = S.st.ships.filter((s) => !A.sees(S.st, me, s)).map((s) => s.id);
     let evs;
     try { evs = A.apply(S.st, action); } catch (e) { console.error(e); A.audio.sfx('no'); return; }
     S.undo.push(before);
     if (action.t === 'end') { S.undo = []; S.mode = { k: 'none' }; }
+    // No taking back a look at a hidden Manta.
+    if (hidden.some((id) => { const u = A.find(S.st, id); return !u || A.sees(S.st, me, u); })) S.undo = [];
     // Whatever was aimed at may have just been destroyed.
     if (S.mode.k === 'ship') S.mode = { k: 'ship', id: S.mode.id };
     record(action);
@@ -331,9 +345,13 @@
   /** After an action, let go of a ship that has nothing left to do. */
   function settle() {
     if (S.mode.k === 'ship') {
-      const s = S.st.ships.find((s) => s.id === S.mode.id);
-      if (!s || (s.mp <= 0 && !A.targets(S.st, s).length)) S.mode = { k: 'none' };
+      const s = A.find(S.st, S.mode.id);
+      if (s && !A.isShip(s)) S.mode = { k: s.auto ? 'info' : 'ship', id: s.id };
+      else if (!s || (s.mp <= 0 && !A.targets(S.st, s).length)) S.mode = { k: 'none' };
       else S.mode = { k: 'ship', id: s.id };
+    } else if (S.mode.k === 'info') {
+      const s = A.find(S.st, S.mode.id);
+      S.mode = s ? { k: s.p === S.st.cur && s.auto === false ? 'ship' : 'info', id: s.id } : { k: 'none' };
     }
     refresh();
   }
@@ -342,7 +360,7 @@
     if (!myTurn() || !S.undo.length) return;
     S.st = JSON.parse(S.undo.pop());
     if (S.link) S.link.log.pop();
-    if (S.mode.k === 'ship' && !S.st.ships.some((s) => s.id === S.mode.id)) S.mode = { k: 'none' };
+    if (S.mode.k === 'ship' && !A.find(S.st, S.mode.id)) S.mode = { k: 'none' };
     if (S.mode.k === 'ship') S.mode = { k: 'ship', id: S.mode.id };
     if (S.mode.k === 'info') S.mode = { k: 'none' };
     R.sync(S.st); save();
@@ -372,7 +390,7 @@
    * and an old link is noticed. The address bar always holds the current link.
    */
 
-  const links = () => store.get('links') || {};
+  const links = () => store.get('rounds') || {};
   const copyOf = (o) => JSON.parse(JSON.stringify(o));
   const calledIn = (p) => p.name || T('color' + p.color);
   const setHash = (code) => { if (canLink) try { history.replaceState(null, '', code ? '#' + code : location.pathname + location.search); } catch { /* not allowed here */ } };
@@ -408,9 +426,9 @@
     };
     const old = Object.keys(all).sort((a, b) => all[b].at - all[a].at).slice(12);
     old.forEach((id) => delete all[id]);
-    store.set('links', all);
+    store.set('rounds', all);
   }
-  function dropLink(id) { const all = links(); delete all[id]; store.set('links', all); }
+  function dropLink(id) { const all = links(); delete all[id]; store.set('rounds', all); }
 
   function gameList() {
     const all = links(), ids = Object.keys(all).sort((a, b) => all[b].at - all[a].at);
@@ -424,6 +442,7 @@
 
   /** The page was opened with a link, or a link was opened while it was up. */
   function openLink(code) {
+    if (code[0] === 'a') return location.replace('v1/#' + code);
     if (S.playing) quit();
     let g;
     try { g = A.link.unpack(code); } catch (e) {
@@ -460,7 +479,11 @@
     const others = !over && known >= 0 && known !== cur;   // somebody else's turn, such as in a group chat
     const loser = st.players.findIndex((p, i) => p.kind === 'human' && i !== st.winner);
     const me = !over ? cur : known >= 0 ? known : Math.max(loser, 0);
-    if (rec) for (const o of [g.base, st]) o.players[known].lang = rec.lang;
+    const said = store.get('tongue');   // a language chosen here, maybe before the replay was watched
+    for (const o of [g.base, st]) {
+      if (rec) o.players[known].lang = rec.lang;
+      if (said && said.id === g.id) o.players[said.p].lang = said.lang;
+    }
     enter(copyOf(g.base), { id: g.id, me, base: g.base, log: g.log, from: g.log.length, code, seq: A.link.seq(st), sent: false });
     S.replay = { final: st, skip: false };
     if (others) view(known);
@@ -469,7 +492,7 @@
       const who = over ? me : cur, n = { name: name(who) }, btn = (what, word, go) => `<button class="btn ${go ? 'go' : ''}" data-do="${what}">${T(word, n)}</button>`;
       c.className = 'mid';
       c.innerHTML = `<img class="big" src="${A.thumb('emblem', 0, st.players[who].color, 104)}" alt=""><h2>${T(over ? 'overTitle' : others ? 'theirTurn' : 'yourTurn', n)}</h2>
-        <p>${T('round', { n: st.round })}${over ? '' : ' · ' + T('portCount', { n: A.ports(st, who).length })}</p>
+        <p>${T('round', { n: st.round })}${over ? '' : ' · ' + T('portCount', { n: A.harbors(st, who).length })}</p>
         ${others ? `<p>${T('otherNote', { name: name(known) })}</p>` : ''}${g.changed ? `<p class="fuss">${T('changed')}</p>` : ''}
         <div class="stack">${others ? btn('look', 'justWatch', true) + btn('watch', 'playAs') : !g.log.length ? btn('skip', 'ready', true) : btn('watch', 'watch', true) + (over ? '' : btn('skip', 'toTurn'))}</div>`;
     }, { locked: true });
@@ -551,7 +574,7 @@
 
   /* ---------- heads-up display ---------- */
 
-  const idle = () => S.st.ships.filter((s) => s.p === S.st.cur && (s.mp > 0 || (!s.fired && A.targets(S.st, s).length)));
+  const idle = () => [...S.st.ships, ...S.st.structs].filter((s) => s.p === S.st.cur && (s.mp > 0 || A.targets(S.st, s).length));
 
   function refresh() {
     if (!S.playing) return;
@@ -561,18 +584,17 @@
 
     $('chips').className = st.players.length > 2 ? 'many' : '';
     $('chips').innerHTML = st.players.map((q, i) => {
-      const n = A.ports(st, i).length;
-      return `<button class="chip ${i === st.cur ? 'now' : ''} ${q.alive ? '' : 'out'}" data-p="${i}" aria-label="${name(i)}, ${T('portCount', { n })}"><img src="${A.thumb('emblem', 0, q.color)}" alt=""><span>${n}</span><img class="mini" src="${A.thumb('struct', 'port', q.color)}" alt=""></button>`;
+      const n = A.harbors(st, i).length;
+      return `<button class="chip ${i === st.cur ? 'now' : ''} ${q.alive ? '' : 'out'}" data-p="${i}" aria-label="${name(i)}, ${T('portCount', { n })}"><img src="${A.thumb('emblem', 0, q.color)}" alt=""><span>${n}</span><img class="mini" src="${A.thumb('struct', 'harbor', q.color)}" alt=""></button>`;
     }).join('');
-    const inc = A.income(st, me);
-    inc[0] -= A.appetite(st, me);
+    const inc = A.forecast(st, me);
     const low = P.res[0] + inc[0] < 0;
     $('stock').innerHTML = P.res.map((n, r) => `<div class="good ${r === 0 && low ? 'low' : ''}" title="${T(A.RES[r])}">${resImg(r)}${n}<small class="${inc[r] < 0 ? 'neg' : ''}">${inc[r] < 0 ? '−' + -inc[r] : '+' + inc[r]}</small></div>`).join('');
 
-    $('bBuild').firstElementChild.src = A.thumb('struct', 'port', P.color);
-    $('bShips').firstElementChild.src = A.thumb('ship', 'lancer', P.color);
+    $('bBuild').firstElementChild.src = A.thumb('struct', 'harbor', P.color);
+    $('bShips').firstElementChild.src = A.thumb('ship', 'gunboat', P.color);
     const waiting = mine ? idle() : [];
-    for (const id of ['bBuild', 'bShips', 'bTrade', 'bEnd']) $(id).disabled = !mine;
+    for (const id of ['bBuild', 'bShips', 'bEnd']) $(id).disabled = !mine;
     $('bNext').disabled = !waiting.length;
     $('bUndo').disabled = !mine || !S.undo.length;
     $('bBuild').classList.toggle('on', m.k === 'build');
@@ -581,11 +603,11 @@
 
     // Map highlights.
     const ui = R.ui;
-    Object.assign(ui, { selected: 0, moves: [], berths: [], tiles: [], verts: [], targets: [], blocked: [], aim: 0, color: P.color, hover: null });
+    Object.assign(ui, { viewer: me, selected: 0, moves: [], berths: [], tiles: [], verts: [], targets: [], blocked: [], aim: 0, color: P.color, hover: null });
     ui.ready = new Set(waiting.map((s) => s.id));
     if (m.k === 'info') ui.selected = m.id;
     if (mine && m.k === 'ship') {
-      const s = st.ships.find((s) => s.id === m.id);
+      const s = A.find(st, m.id);
       ui.selected = s.id;
       if (s.mp > 0) ui.moves = [...A.reach(st, s)].filter(([, r]) => r.stop).map(([e]) => e);
       ui.targets = A.targets(st, s).map((t) => t.id);
@@ -593,9 +615,9 @@
       if (m.aim && ui.targets.includes(m.aim)) ui.aim = m.aim; else m.aim = 0;
     }
     if (mine && m.k === 'build' && m.type && A.canPay(st, st.cur, A.STRUCTS[m.type].cost)) {
-      ui[m.type === 'fort' ? 'verts' : 'tiles'] = A.sites(st, st.cur, m.type);
+      ui[m.type === 'locks' ? 'verts' : 'tiles'] = A.sites(st, st.cur, m.type);
     }
-    if (mine && m.k === 'launch' && m.type && A.canPay(st, st.cur, A.SHIPS[m.type].cost)) ui.berths = A.berths(st, st.cur);
+    if (mine && m.k === 'launch' && m.type && A.canPay(st, st.cur, A.SHIPS[m.type].cost)) ui.berths = A.berths(st, st.cur, m.type);
     drawPanel();
     R.touch();
   }
@@ -617,14 +639,15 @@
         const lack = all[m.type].cost.map((n, r) => (P.res[r] < n ? T(A.RES[r]) + ' ' + (n - P.res[r]) : '')).filter(Boolean);
         const eats = all[m.type].eats;
         note = describe(m.type) + (eats ? ` <b>${T('eats', { n: eats })}${A.lang === 'ja' ? '。' : '.'}</b>` : '') + (eats && inc() < eats ? ` <b class="warn">${T('tooHungry')}</b>` : '') + '<br><b>' + (lack.length ? T('tooDear', { list: lack.join(T('listSep')) })
-          : m.k === 'build' ? T(A.sites(st, st.cur, m.type).length ? 'pickSite' : 'noSite') : T(A.berths(st, st.cur).length ? 'pickBerth' : 'noBerth')) + '</b>';
+          : m.k === 'build' ? T(A.sites(st, st.cur, m.type).length ? 'pickSite' : 'noSite') : T(A.berths(st, st.cur, m.type).length ? 'pickBerth' : 'noBerth')) + '</b>';
       }
       html = `<div class="sheet"><div class="cards">${cards}</div><p>${note}</p></div>`;
     } else if (m.k === 'ship' || m.k === 'info') html = unitPanel(m);
     else if (m.k === 'tile') {
       const t = A.G(st).tiles[m.i];
-      const any = t.res.some(Boolean), key = t.mount ? 't_mount' : !t.land ? 't_sea' : any ? 't_land' : 't_ruin';
-      html = `<div class="sheet"><div class="tile"><h3>${T(key)}</h3>${t.res.map((n, r) => (n ? `<span class="amt">${resImg(r)}${T(A.RES[r])} ${n}</span>` : '')).join('')}</div><p>${t.mount ? T('t_mountNote') + ' ' : ''}${T(!any ? 't_none' : t.res[3] ? 't_each' : 't_eachPlain')}</p></div>`;
+      const any = t.res.some(Boolean), key = t.mount ? 't_mount' : t.res[1] ? (t.land ? 't_city' : 't_sunk') : t.land ? 't_land' : 't_sea';
+      const wants = ['harvester', 'rig', 'concentrator'].filter((k) => A.fits(A.G(st), k, t.i)).map((k) => T(k));
+      html = `<div class="sheet"><div class="tile"><h3>${T(key)}</h3>${t.res.map((n, r) => (n ? `<span class="amt">${resImg(r)}${T(A.RES[r])} ${n}</span>` : '')).join('')}</div><p>${t.mount ? T('t_mountNote') : any ? T('t_uses', { list: wants.join(T('listSep')) }) : T(t.land ? 't_free' : 't_none')}</p></div>`;
     } else if (A.income(st, S.viewer)[0] - A.appetite(st, S.viewer) + P.res[0] < 0 && !S.busy) html = `<div class="sheet line warn">${T('lowKelp')}</div>`;
     else if (st.round === 1 && !S.busy) html = `<div class="sheet line">${T('hint')}</div>`;
     el.innerHTML = html;
@@ -634,47 +657,63 @@
 
   /** Who a ship type trades well or badly with, read straight from the damage table. */
   function matchups(type) {
-    const good = [], bad = [];
+    const good = [], bad = [], hits = (a, b) => ((A.SHIPS[a].dmg[b] || 0) * A.SHIPS[a].shots) / A.SHIPS[b].hp;
     for (const o of A.SHIP_TYPES) {
       if (o === type) continue;
-      const give = A.SHIPS[type].dmg[o] / A.SHIPS[o].hp, get = A.SHIPS[o].dmg[type] / A.SHIPS[type].hp;
+      const give = hits(type, o), get = hits(o, type);
       if (give >= 0.4 && give > get) good.push(T(o));
       if (get >= 0.4 && get > give) bad.push(T(o));
     }
-    if (A.SHIPS[type].dmg.s >= 6) good.unshift(T('structures'));
+    const D = A.SHIPS[type].dmg;
+    if (D.works >= 5) good.unshift(T('kWorks'));
+    if (D.tower >= 5) good.unshift(T('kTower'));
     const j = (l) => l.join(T('listSep'));
     return (good.length ? `<span class="fine">${T('strong', { x: j(good) })}</span>` : '') + (bad.length ? `<span class="bad">${T('weak', { x: j(bad) })}</span>` : '');
   }
 
   function unitPanel(m) {
-    const st = S.st, u = [...st.ships, ...st.structs].find((u) => u.id === m.id);
+    const st = S.st, u = A.find(st, m.id);
     if (!u) return '';
-    const t = m.k === 'ship' && m.aim && [...st.ships, ...st.structs].find((t) => t.id === m.aim);
+    const t = m.k === 'ship' && m.aim && A.find(st, m.aim);
     if (t) {
       const pre = A.preview(st, u, t);
       return `<div class="sheet unit"><img src="${thumbOf(t)}" alt=""><div style="flex:1"><h3>${T('aim', { a: T(u.type), b: typeName(t) })}</h3>
         <div class="facts"><span class="fine">${T('deal', { n: pre.deal })}</span><span>${pre.kill ? T('sinks') : T('hp', { n: t.hp - pre.deal, m: A.maxHp(t) })}</span><span class="${pre.take ? 'bad' : 'fine'}">${pre.take ? T('take', { n: pre.take }) : T('noReply')}</span></div></div>
         <button class="btn go" data-do="fire">${T('fire')}</button></div>`;
     }
-    const ship = A.isShip(u), spec = A.spec(u), mine = u.p === st.cur;
-    const facts = [T('hp', { n: u.hp, m: A.maxHp(u) })];
+    const ship = A.isShip(u), X = A.spec(u), mine = u.p === st.cur && isMine(), acting = m.k === 'ship';
+    const facts = [T('hp', { n: u.hp, m: X.hp })], buttons = [];
     if (ship) {
-      facts.push(m.k === 'ship' ? T('moves', { n: u.mp, m: spec.move }) : T('moves', { n: spec.move, m: spec.move }));
-      facts.push(weaponName(u.type) + ' · ' + T('range', { n: spec.min > 1 ? spec.min + '–' + spec.range : spec.range }));
-      facts.push(T('eats', { n: spec.eats }));
+      facts.push(T('moves', { n: acting ? u.mp : X.move, m: X.move }));
+      if (X.shots > 1) facts.push(T('shots', { n: acting ? u.shots : X.shots, m: X.shots }));
     }
-    let note = describe(u.deep ? 'deep' : u.type), button = '';
+    if (X.weapon) facts.push(weaponName(X.weapon) + ' · ' + T('range', { n: X.min > 1 ? X.min + '–' + X.range : X.range }) + (X.far ? ` (${T('reachFar', { n: X.far })})` : ''));
+    if (ship && X.heals) facts.push(T('heals', { n: X.heals }));
+    if (X.sonar) facts.push(T('sonarN', { n: X.sonar }));
+    if (ship) facts.push(T('eats', { n: X.eats }));
+    let note = describe(u.type);
     const y = !ship && A.yieldOf(A.G(st), u);
     if (y && y.some(Boolean)) facts.push(amounts(y));
-    if (mine && u.type === 'harvester' && !u.deep) {
-      note = T('refit', { list: amounts(A.harvest(A.G(st), u.tile, true)) });
-      button = `<button class="btn go" data-do="upgrade" ${A.canPay(st, st.cur, A.UPGRADE.cost) ? '' : 'disabled'}>${T('upgrade')}${priceTag(A.UPGRADE.cost, st.players[st.cur].res)}</button>`;
+    if (u.on !== undefined) {
+      const out = X.uses.map(() => 0); out[X.makes] = A.level(u);
+      facts.push(T('level', { n: A.level(u), m: A.TOP }), T('makes', { a: amounts(X.uses), b: amounts(out) }));
+      if (!u.on) facts.push(`<b class="warn">${T('idleNow')}</b>`);
+      if (mine) { note = T('growNote', { n: A.RAMP }); buttons.push(`<button class="btn small" data-do="mode">${T(u.on ? 'turnOff' : 'turnOn')}</button>`); }
     }
-    if (m.k === 'ship') note = u.fired ? T('hasFired') : A.targets(st, u).length ? T('tapTarget') : R.ui.blocked.length ? T('masked') : T('noTargets');
+    if (u.auto !== undefined && mine) {
+      note = T(u.auto ? 'autoNote' : u.fired ? 'towerFired' : 'manualNote');
+      buttons.push(`<button class="btn small" data-do="mode">${T(u.auto ? 'toManual' : 'toAuto')}</button>`);
+    }
+    if (mine && !ship && u.type !== 'harbor') {
+      if (A.canScrap(st, u)) buttons.push(`<button class="btn small" data-do="scrap">${T('takeDown')}${amounts(A.salvage(u))}</button>`);
+      else if (u.type !== 'harvester' && u.type !== 'rig') note += ' ' + T('tendNote');
+    }
+    if (acting && ship) note = X.shots && !u.shots ? T('hasFired') : A.targets(st, u).length ? T('tapTarget') : R.ui.blocked.length ? T('masked') : X.shots ? T('noTargets') : note;
+    if (ship && X.under && mine) facts.push(u.up ? `<b class="warn">${T('surfaced')}</b>` : T('unseen'));
     return `<div class="sheet unit"><img src="${thumbOf(u)}" alt=""><div style="flex:1"><h3>${typeName(u)}${u.p !== st.cur ? ` <span style="color:var(--soft);font-size:15px">${name(u.p)}</span>` : ''}</h3>
-      <div class="facts">${facts.map((f) => `<span>${f}</span>`).join('')}</div>${ship ? `<div class="facts">${matchups(u.type)}</div>` : ''}<p>${note}</p></div>${button}</div>`;
+      <div class="facts">${facts.map((f) => `<span>${f}</span>`).join('')}</div>${ship ? `<div class="facts">${matchups(u.type)}</div>` : ''}<p>${note}</p></div>${buttons.length ? `<div class="btns">${buttons.join('')}</div>` : ''}</div>`;
   }
-  const thumbOf = (u) => A.thumb(A.isShip(u) ? 'ship' : 'struct', u.type, S.st.players[u.p].color, 58, !!u.deep);
+  const thumbOf = (u) => A.thumb(A.isShip(u) ? 'ship' : 'struct', u.type, S.st.players[u.p].color, 58);
 
   function setMode(m) {
     S.mode = m;
@@ -682,7 +721,7 @@
     if (m.type) R.reveal(R.ui, $('stock').getBoundingClientRect().bottom, $('dock').getBoundingClientRect().top);
   }
   function select(id, look) {
-    const s = S.st.ships.find((s) => s.id === id);
+    const s = A.find(S.st, id);
     if (look) R.show(...Object.values(shipXY(s)));
     A.audio.sfx('tap');
     setMode({ k: 'ship', id });
@@ -700,14 +739,13 @@
 
   $('bBuild').onclick = () => toggle('build');
   $('bShips').onclick = () => toggle('launch');
-  $('bTrade').onclick = () => { if (myTurn()) { A.audio.sfx('tap'); tradeDialog(); } };
   $('bNext').onclick = nextShip;
   $('bUndo').onclick = undo;
   $('bEnd').onclick = endTurn;
   $('menuBtn').onclick = () => { A.audio.sfx('tap'); menu(); };
   $('chips').onclick = (ev) => { const b = ev.target.closest('.chip'); if (b) centreOn(+b.dataset.p); };
   function centreOn(p) {
-    const s = A.ports(S.st, p)[0];
+    const s = A.harbors(S.st, p)[0];
     if (s) { const v = R.sprites.get(s.id); if (v) R.cam.to = { x: v.x, y: v.y, z: R.cam.z }; }
   }
   $('panel').onclick = (ev) => {
@@ -718,7 +756,8 @@
     if (!b || !myTurn()) return;
     if (b.dataset.type) { A.audio.sfx('tap'); setMode({ k: S.mode.k, type: b.dataset.type }); }
     if (b.dataset.do === 'fire') fire();
-    if (b.dataset.do === 'upgrade') act({ t: 'upgrade', id: S.mode.id });
+    if (b.dataset.do === 'mode') act({ t: 'mode', id: S.mode.id });
+    if (b.dataset.do === 'scrap') act({ t: 'scrap', id: S.mode.id });
   };
   const fire = () => act({ t: 'attack', ship: S.mode.id, target: S.mode.aim });
 
@@ -729,8 +768,8 @@
     if (m.k === 'build' && ui.verts.length) return R.pick(x, y, { verts: ui.verts }, 34);
     if (m.k === 'build' && ui.tiles.length) return R.pick(x, y, { tiles: ui.tiles });
     if (m.k === 'launch' && ui.berths.length) return R.pick(x, y, { edges: ui.berths }, 34);
-    if (m.k === 'ship') return R.pick(x, y, { edges: ui.moves, units: [...R.sprites.keys()] }, 30);
-    return R.pick(x, y, { units: [...st.ships, ...st.structs].map((u) => u.id) }, 30);
+    if (m.k === 'ship') return R.pick(x, y, { edges: ui.moves, units: R.shown() }, 30);
+    return R.pick(x, y, { units: R.shown() }, 30);
   }
 
   function tap(x, y) {
@@ -750,7 +789,8 @@
       if (ship && ship.p === st.cur) return m.k === 'ship' && m.id === ship.id ? setMode({ k: 'none' }) : select(ship.id);
       A.audio.sfx('tap');
       const own = st.structs.find((s) => s.id === hit.id && s.p === st.cur);
-      if (own && own.type === 'port') return setMode({ k: 'launch' });
+      if (own && own.type === 'harbor') return setMode({ k: 'launch' });
+      if (own && own.auto === false) return setMode({ k: 'ship', id: own.id });
       return setMode({ k: 'info', id: hit.id });
     }
     if (m.k !== 'none') return setMode({ k: 'none' });
@@ -816,18 +856,26 @@
     if (!S.playing || S.dialog) return;
     const arrows = { ArrowLeft: [70, 0], ArrowRight: [-70, 0], ArrowUp: [0, 70], ArrowDown: [0, -70] }[ev.key];
     if (arrows) { R.pan(...arrows); R.touch(); return ev.preventDefault(); }
-    const run = { b: () => toggle('build'), s: () => toggle('launch'), t: () => $('bTrade').click(), n: nextShip, u: undo, e: endTurn }[ev.key.toLowerCase()];
+    const run = { b: () => toggle('build'), s: () => toggle('launch'), n: nextShip, u: undo, e: endTurn }[ev.key.toLowerCase()];
     if (run) run();
   });
 
   /* ---------- dialogs ---------- */
 
   let onClose = null;
+  /** The globe in the header is out of reach behind a dialog, so the short ones have their own. */
+  function cardGlobe() {
+    const b = $('lang').cloneNode(true);
+    b.id = ''; b.dataset.globe = '1';
+    b.setAttribute('aria-expanded', 'false');
+    return b;
+  }
+
   function open(draw, { locked = false, onClose: done = null } = {}) {
     if (S.dialog) shut();
     closeLangs();
     const card = $('card');
-    S.dialog = () => { const top = card.scrollTop; card.className = ''; draw(card); card.scrollTop = top; };
+    S.dialog = () => { const top = card.scrollTop; card.className = ''; draw(card); if (card.classList.contains('mid')) card.prepend(cardGlobe()); card.scrollTop = top; };
     S.locked = locked;
     onClose = done;
     $('veil').hidden = false;
@@ -848,27 +896,11 @@
     if (ev.target === $('veil')) { if (!S.locked) shut(); return; }
     const b = ev.target.closest('button');
     if (!b) return;
+    if (b.dataset.globe) return openLangs(b);
     A.audio.sfx('tap');
     if (b.dataset.do === 'close') shut();
     else if (S.act) S.act(b.dataset);
   });
-
-  function tradeDialog() {
-    let give = A.TRADABLE.findIndex((r) => S.st.players[S.st.cur].res[r] >= A.TRADE), get = -1;
-    open((c) => {
-      const res = S.st.players[S.st.cur].res;
-      if (give >= 0 && res[give] < A.TRADE) give = -1;
-      const row = (key, sel, off) => `<div class="picks">${A.TRADABLE.map((r) => `<button data-${key}="${r}" class="${sel === r ? 'on' : ''}" aria-pressed="${sel === r}" ${off(r) ? 'disabled' : ''}>${resImg(r)}${T(A.RES[r])}<span>${res[r]}</span></button>`).join('')}</div>`;
-      c.innerHTML = `<h2>${T('tradeTitle', { n: A.TRADE })}</h2><b>${T('give', { n: A.TRADE })}</b>${row('give', give, (r) => res[r] < A.TRADE)}<b>${T('get')}</b>${row('get', get, (r) => r === give)}
-        <div class="acts"><button class="btn" data-do="close">${T('close')}</button><button class="btn go" data-do="trade" ${give < 0 || get < 0 ? 'disabled' : ''}>${T('tradeGo')}</button></div>`;
-    });
-    S.act = (d) => {
-      if (d.give) { give = +d.give; if (get === give) get = -1; }
-      if (d.get) get = +d.get;
-      if (d.do === 'trade') act({ t: 'trade', give, get });
-      if (S.dialog) S.dialog();
-    };
-  }
 
   function menu() {
     open((c) => {
@@ -895,22 +927,25 @@
   function help() {
     open((c) => {
       c.className = 'wide help';
-      const item = (kind, type, meta) => `<div class="item"><img class="pic" src="${A.thumb(kind, type, 0, 58)}" alt=""><div><b>${T(type)}</b>${priceTag((kind === 'ship' ? A.SHIPS : A.STRUCTS)[type].cost)}<div class="meta">${meta.map((m) => `<span>${m}</span>`).join('')}</div><p>${describe(type)}</p></div></div>`;
-      const cols = [...A.SHIP_TYPES, 's'];
+      const item = (kind, type, meta) => `<div class="item"><img class="pic" src="${A.thumb(kind, type, 0, 58)}" alt=""><div><b>${T(type)}</b>${priceTag((kind === 'ship' ? A.SHIPS : A.STRUCTS)[type].cost)}<div class="meta">${meta.filter(Boolean).map((m) => `<span>${m}</span>`).join('')}</div><p>${describe(type)}</p></div></div>`;
+      const cols = [...A.SHIP_TYPES, ...A.KINDS], sample = { harbor: 'harbor', tower: 'tower', works: 'factory' };
+      const step = (parts) => `<div class="step">${parts.map((p) => (typeof p === 'number' ? `<span>${resImg(p)}</span>` : p.length === 1 ? `<i>${p}</i>` : `<span><img src="${A.thumb('struct', p, 0, 58)}" alt="${T(p)}"></span>`)).join('')}</div>`;
+      const reach = (s) => T('range', { n: s.min > 1 ? s.min + '–' + s.range : s.range }) + (s.far ? ` (${T('reachFar', { n: s.far })})` : '');
       c.innerHTML = `<h2>${T('howto')}</h2>
         <h3>${T('h_goal')}</h3><p>${T('h_goal1')}</p>
+        <h3>${T('h_climb')}</h3><p>${T('h_climb1')}</p>
+        <div class="steps">${step([1, '→', 'rig', '→', 2])}${step([1, '+', 2, '→', 'factory', '→', 3])}${step([3, '+', 2, '→', 'concentrator', '→', 4])}</div>
+        <p>${T('h_climb2', { n: A.RAMP })}</p>
         <h3>${T('h_turn')}</h3><p>${T('h_turn1')}</p>
         <h3>${T('h_kelp')}</h3><p>${T('h_kelp1')}</p>
-        <h3>${T('h_res')}</h3><p>${T('h_res1', { n: A.TRADE })}</p>
+        <h3>${T('h_build')}</h3><p>${T('h_build1')}</p><p>${T('h_build2')}</p>
+        <div class="list">${A.STRUCT_TYPES.map((t) => item('struct', t, [T('hull') + ' ' + A.STRUCTS[t].hp])).join('')}</div>
+        <h3>${T('h_ships')}</h3><p>${T('h_ships1')}</p><p>${T('h_sub', { n: A.SHIPS.sentinel.sonar, m: A.STRUCTS.harbor.sonar })}</p><p>${T('h_ships2', { n: A.STRUCTS.harbor.heals })}</p>
+        <div class="list">${A.SHIP_TYPES.map((t) => { const s = A.SHIPS[t]; return item('ship', t, [T('hull') + ' ' + s.hp, T('move') + ' ' + s.move, s.weapon && reach(s), T('eats', { n: s.eats })]); }).join('')}</div>
         <h3>${T('h_water')}</h3><p>${T('h_water1')}</p><p>${T('h_block')}</p>
-        <h3>${T('h_build')}</h3><p>${T('h_build1')}</p>
-        <div class="list">${A.STRUCT_TYPES.map((t) => item('struct', t, [T('hull') + ' ' + A.STRUCTS[t].hp])).join('')}
-          <div class="item"><img class="pic" src="${A.thumb('struct', 'harvester', 0, 58, true)}" alt=""><div><b>${T('deep')}</b>${priceTag(A.UPGRADE.cost)}<div class="meta"><span>${T('hull')} ${A.UPGRADE.hp}</span></div><p>${describe('deep')}</p></div></div></div>
-        <h3>${T('h_ships')}</h3><p>${T('h_ships1')}</p><p>${T('h_ships2')}</p>
-        <div class="list">${A.SHIP_TYPES.map((t) => { const s = A.SHIPS[t]; return item('ship', t, [T('hull') + ' ' + s.hp, T('move') + ' ' + s.move, T('range', { n: s.min > 1 ? s.min + '–' + s.range : s.range }), T('eats', { n: s.eats })]); }).join('')}</div>
         <h3>${T('h_dmg')}</h3>
-        <table class="dmg"><tr><th></th>${cols.map((t) => `<th><img src="${t === 's' ? A.thumb('struct', 'port', 1) : A.thumb('ship', t, 1)}" alt="${T(t === 's' ? 'struct' : t)}"></th>`).join('')}</tr>
-        ${A.SHIP_TYPES.map((a) => `<tr><td><img src="${A.thumb('ship', a, 0)}" alt="${T(a)}"></td>${cols.map((b) => { const n = A.SHIPS[a].dmg[b]; return `<td class="${n >= 5 ? 'hi' : n <= 1 ? 'lo' : ''}">${n}</td>`; }).join('')}</tr>`).join('')}</table>
+        <table class="dmg"><tr><th></th>${cols.map((t) => `<th><img src="${sample[t] ? A.thumb('struct', sample[t], 1) : A.thumb('ship', t, 1)}" alt="${T({ harbor: 'harbor', tower: 'kTower', works: 'kWorks' }[t] || t)}"></th>`).join('')}</tr>
+        ${A.SHIP_TYPES.filter((a) => A.SHIPS[a].shots).map((a) => `<tr><td><img src="${A.thumb('ship', a, 0)}" alt="${T(a)}"></td>${cols.map((b) => { const n = A.SHIPS[a].dmg[b]; return `<td class="${n >= 5 ? 'hi' : n <= 1 ? 'lo' : ''}">${n}</td>`; }).join('')}</tr>`).join('')}</table><p>${T('h_dmg1')}</p>
         <h3>${T('h_link')}</h3><p>${T('h_link1')}</p><p>${T('h_link2')}</p>
         <h3>${T('h_keys')}</h3><p>${T('h_keys1')}</p>
         <button class="btn go closer" data-do="close">${T('close')}</button>`;
@@ -927,7 +962,7 @@
       c.innerHTML = `<img class="big" src="${A.thumb('emblem', 0, st.players[p].color, 104)}" alt=""><h2>${T('wins', { name: name(p) })}</h2>
         <p>${T('winLast', { r: st.round })}</p>
         <table style="margin-top:12px"><tr><th></th><th>${T('portsH')}</th><th>${T('sunk')}</th><th>${T('lost')}</th></tr>
-        ${st.players.map((q, i) => ({ q, i, n: A.ports(st, i).length })).sort((a, b) => (b.i === p) - (a.i === p) || b.n - a.n).map(({ q, i, n }) => `<tr><td><img src="${A.thumb('emblem', 0, q.color)}" alt="" style="width:26px;height:26px;vertical-align:middle"> ${name(i)}</td><td>${n}</td><td>${q.kills}</td><td>${q.lost}</td></tr>`).join('')}</table>
+        ${st.players.map((q, i) => ({ q, i, n: A.harbors(st, i).length })).sort((a, b) => (b.i === p) - (a.i === p) || b.n - a.n).map(({ q, i, n }) => `<tr><td><img src="${A.thumb('emblem', 0, q.color)}" alt="" style="width:26px;height:26px;vertical-align:middle"> ${name(i)}</td><td>${n}</td><td>${q.kills}</td><td>${q.lost}</td></tr>`).join('')}</table>
         ${tell ? `<p style="margin-top:12px">${T('endNote')}</p>` : ''}
         <div class="stack">${tell ? sendButtons() : ''}<button class="btn ${tell ? '' : 'go'}" data-do="again">${T('again')}</button><button class="btn" data-do="close">${T('look')}</button></div>`;
     }, { locked: true });

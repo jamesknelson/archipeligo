@@ -4,7 +4,7 @@
  */
 (function () {
   const A = globalThis.Archi;
-  const INK = '#0c0e10', STEEL = '#7c8583', DARK = '#3c4446', RUST = '#8a4b2b', CONCRETE = '#a19a88', LAMP = '#ffd27a', GLOW = '#c6ff3d';
+  const INK = '#0c0e10', STEEL = '#7c8583', DARK = '#3c4446', RUST = '#8a4b2b', CONCRETE = '#a19a88', LAMP = '#ffd27a', GLOW = '#c6ff3d', NANO = '#ff8fc4';
   A.INK = INK;
   A.COLORS = [
     { main: '#dc5532', dark: '#8a2d1d', light: '#f29a76' },
@@ -12,7 +12,7 @@
     { main: '#55bccd', dark: '#286a7b', light: '#a5e4ec' },
     { main: '#ddd3b8', dark: '#8b8068', light: '#f6f0de' },
   ];
-  A.RES_COLORS = ['#7fae4c', '#8d7bb0', '#cf7440', GLOW];
+  A.RES_COLORS = ['#7fae4c', '#cf7440', '#8d7bb0', NANO, GLOW];
   const TAU = Math.PI * 2;
 
   function shape(c, fill, path, line = 2.2, ink = INK) {
@@ -54,7 +54,7 @@
       patch(c, -6, -3, 7, 6, k.dark);
     },
     // Gunboat with a twin autocannon.
-    lancer(c, k) {
+    gunboat(c, k) {
       shape(c, k.main, poly(26, 0, 13, -8, -18, -9, -23, -5, -23, 5, -18, 9, 13, 8));
       shape(c, k.dark, poly(17, 0, 9, -4.5, -16, -5.5, -16, 5.5, 9, 4.5), 0);
       patch(c, -19, -8, 6, 5); patch(c, 4, 3, 6, 4, STEEL);
@@ -70,21 +70,48 @@
       shape(c, null, line(-3, -7, -3, -13), 1.4); shape(c, null, line(-3, 7, -3, 13), 1.4);
       shape(c, '#ff6a3d', disc(8, 0, 2), 1.2);
     },
-    // A barge with one huge pipe welded on.
-    bombard(c, k) {
-      shape(c, k.main, poly(-21, -10, -15, -14, 13, -14, 20, -8, 20, 8, 13, 14, -15, 14, -21, 10));
-      shape(c, k.dark, box(-15, -10, 28, 20, 2), 0);
-      patch(c, -19, 5, 9, 7); patch(c, 5, -13, 8, 5);
-      shape(c, DARK, box(-3, -6, 24, 12, 2)); shape(c, STEEL, box(15, -7.5, 6, 15, 2));
-      shape(c, STEEL, disc(-5, 0, 8)); shape(c, RUST, disc(-5, 0, 4), 1.4);
+    // A repair barge with a crane and a big cross on deck.
+    support(c, k) {
+      shape(c, k.main, poly(22, -5, 15, -12, -18, -12, -23, -7, -23, 7, -18, 12, 15, 12, 22, 5));
+      shape(c, '#d9d2bd', box(-18, -8.5, 30, 17, 2), 1.6);
+      shape(c, k.main, poly(-9, -7, -3, -7, -3, -3, 1, -3, 1, 3, -3, 3, -3, 7, -9, 7, -9, 3, -13, 3, -13, -3, -9, -3), 1.6);
+      shape(c, null, line(8, 5, 19, -9), 5); shape(c, null, line(8, 5, 19, -9), 2, '#e5b32f');
+      shape(c, STEEL, disc(8, 5, 4)); shape(c, LAMP, disc(19, -9, 2), 1.4);
     },
-    // Reactor-driven raider built round a railgun.
-    spectre(c, k, t) {
-      halo(c, -12, 0, 20, GLOW, 0.35 + 0.12 * Math.sin(t * 3));
-      shape(c, k.main, poly(20, -2, 4, -7, -16, -14, -22, -13, -17, -5, -20, 0, -17, 5, -22, 13, -16, 14, 4, 7, 20, 2));
-      shape(c, k.dark, poly(8, 0, -2, -4.5, -14, -6, -14, 6, -2, 4.5), 0);
-      shape(c, STEEL, box(-4, -3.8, 33, 2.8), 1.4); shape(c, STEEL, box(-4, 1, 33, 2.8), 1.4);
-      shape(c, GLOW, box(0, -0.8, 27, 1.6), 0); shape(c, GLOW, disc(-11, 0, 4), 1.8);
+    // Slim escort under a turning radar dish.
+    sentinel(c, k, t) {
+      shape(c, k.main, poly(27, 0, 15, -7, -14, -8, -23, -4, -23, 4, -14, 8, 15, 7));
+      shape(c, k.dark, poly(20, 0, 12, -4, -12, -4.5, -12, 4.5, 12, 4), 0);
+      shape(c, DARK, box(-21, -7, 6, 4), 1.4); shape(c, DARK, box(-21, 3, 6, 4), 1.4); shape(c, DARK, disc(14, 0, 3.4), 1.6);
+      c.save(); c.translate(-3, 0); c.rotate(t * 1.1 + 0.6);
+      shape(c, STEEL, disc(0, 0, 5));
+      shape(c, '#dfe4da', (c) => { c.moveTo(4, -12); c.quadraticCurveTo(15, 0, 4, 12); c.quadraticCurveTo(8, 0, 4, -12); c.closePath(); }, 2);
+      shape(c, null, line(2, 0, 15, 0), 1.8); shape(c, '#7fe3ff', disc(15, 0, 2.4), 1.4);
+      c.restore();
+    },
+    // A tuning fork with engines. Power jumps between the prongs.
+    disrupter(c, k, t) {
+      halo(c, -18, 0, 17, '#7fe3ff', 0.5);
+      shape(c, DARK, box(-24, -8, 8, 6, 2)); shape(c, DARK, box(-24, 2, 8, 6, 2));
+      shape(c, k.main, poly(-18, -9, -4, -12, 4, -11, 27, -9, 27, -5, 5, -4, 2, 0, 5, 4, 27, 5, 27, 9, 4, 11, -4, 12, -18, 9));
+      shape(c, k.dark, poly(-14, -5, -3, -7, -1, 0, -3, 7, -14, 5), 0);
+      shape(c, STEEL, disc(-7, 0, 4)); shape(c, '#7fe3ff', disc(-7, 0, 1.9), 0);
+      for (const x of [11, 18, 25]) {
+        const j = (n) => Math.sin(t * 23 + x * n) * 2.4;
+        shape(c, null, line(x, -5, x + j(1), -1.7, x + j(2), 1.7, x, 5), 1.7, `rgba(160,236,255,${0.55 + 0.45 * Math.sin(t * 17 + x)})`);
+      }
+    },
+    // A floating launch deck, all hatches.
+    mothership(c, k, t) {
+      halo(c, -22, 0, 20, GLOW, 0.25);
+      shape(c, DARK, poly(29, -8, 22, -17, -22, -17, -30, -10, -30, 10, -22, 17, 22, 17, 29, 8));
+      shape(c, k.main, poly(25, -6, 19, -13, -19, -13, -25, -8, -25, 8, -19, 13, 19, 13, 25, 6), 1.6);
+      shape(c, k.dark, box(-10, -10.5, 29, 21, 2), 0);
+      for (let i = 0; i < 6; i++) {
+        const x = -4 + (i % 3) * 9, y = i < 3 ? -5.4 : 5.4;
+        shape(c, STEEL, disc(x, y, 4), 1.6); shape(c, Math.sin(t * 1.5 + i * 2) > 0.7 ? LAMP : INK, disc(x, y, 1.9), 0);
+      }
+      shape(c, CONCRETE, box(-21, -6, 9, 12, 2)); shape(c, LAMP, box(-15, -4, 2, 8), 0); shape(c, null, line(-18, 0, -27, 0), 2, STEEL);
     },
     // Reactor battleship, welded from several others.
     leviathan(c, k, t) {
@@ -93,8 +120,8 @@
       shape(c, k.main, poly(25, 0, 18, -8, 5, -11.5, -21, -11, -21, 11, 5, 11.5, 18, 8), 1.6);
       patch(c, -20, 4, 10, 7); patch(c, -4, -11, 9, 5); patch(c, 8, 4, 7, 5, STEEL);
       for (const x of [9, -5]) {
-        shape(c, DARK, box(x, -5, 15, 3), 1.3); shape(c, DARK, box(x, 2, 15, 3), 1.3);
         shape(c, STEEL, box(x - 6, -6, 10, 12, 3), 1.8);
+        shape(c, DARK, box(x + 1, -2.6, 12, 5.2, 2), 1.5); shape(c, GLOW, disc(x + 13, 0, 2.6), 1.4);
       }
       shape(c, CONCRETE, disc(-19, 0, 6)); shape(c, GLOW, disc(-19, 0, 3.2), 1.4);
     },
@@ -113,32 +140,72 @@
       shape(c, col, disc(x + f * 13, y - f * 24, 3 + f * 6), 0); c.restore();
     }
   }
+  // o: face = which way the water is, off = switched off.
   const STRUCTS = {
-    port(c, k, t, p) {
-      pad(c, k, 29);
-      smoke(c, -15, -27, t);
-      shape(c, RUST, box(-18, -26, 6, 20)); shape(c, k.main, box(-18, -22, 6, 4), 1.4);
-      shape(c, CONCRETE, poly(-20, 6, -17, -10, 9, -10, 12, 6)); shape(c, k.main, poly(-17, -10, -13, -15, 6, -15, 9, -10));
-      shape(c, INK, poly(-12, 6, -10, -5, 2, -5, 4, 6), 0); shape(c, LAMP, box(-9, 0, 10, 2), 0);
-      shape(c, null, line(17, 4, 17, -27, -2, -27), 4.6); shape(c, null, line(17, 4, 17, -27, -2, -27), 1.8, k.main);
-      shape(c, null, line(17, -17, 8, -27), 2); shape(c, null, line(0, -27, 0, -20), 1.6); shape(c, STEEL, box(-3, -20, 6, 4), 1.4);
-      const w = Math.sin(t * 3) * 1.4;
-      shape(c, null, line(17, -27, 17, -43), 2.4);
-      shape(c, k.main, poly(17, -43, 33, -41 + w, 30, -36.5 + w, 33, -32 + w, 17, -31), 1.8);
-      A.emblem(c, p, 23.5, -37 + w * 0.6, 3);
-    },
-    harvester(c, k, t, p, deep) {
-      pad(c, k, 22);
-      if (deep) halo(c, 0, -10, 30, GLOW, 0.4 + 0.12 * Math.sin(t * 2.4));
-      // A nodding pump.
-      const a = Math.sin(t * 1.8) * 0.2;
-      shape(c, null, line(-6, 3, 0, -17, 6, 3), 4.4); shape(c, null, line(-6, 3, 0, -17, 6, 3), 1.6, STEEL);
-      c.save(); c.translate(0, -17); c.rotate(a);
-      shape(c, k.main, box(-17, -3, 33, 6, 1)); shape(c, DARK, poly(-21, -6, -13, -7, -13, 7, -21, 6)); shape(c, STEEL, box(11, -5, 6, 11), 1.8);
+    // A basin between two breakwaters, open to the sea, with the hall behind it.
+    harbor(c, k, t, p, o) {
+      const a = o.face ?? 0.7, w = Math.sin(t * 3) * 1.4;
+      c.save(); c.rotate(a);
+      shape(c, INK, box(-20, -25, 59, 50, 7)); shape(c, CONCRETE, box(-18, -23, 56, 46, 6), 0);
+      shape(c, '#1d5557', box(-4, -14, 45, 28, 3), 2.4);
+      shape(c, null, line(8, -5, 18, -5), 2, 'rgba(190,215,190,.5)'); shape(c, null, line(17, 6, 28, 6), 2, 'rgba(190,215,190,.5)');
+      for (const s of [-1, 1]) { shape(c, null, line(2, 18.5 * s, 32, 18.5 * s), 2.6, k.main); shape(c, LAMP, disc(34, 18.5 * s, 2.8), 1.8); }
       c.restore();
-      const y = -17 - Math.sin(a) * 17;
-      shape(c, null, line(-17, y + 5, -17, 3), 1.8);
-      if (deep) { shape(c, STEEL, box(8, -9, 10, 13, 2)); shape(c, GLOW, box(10.5, -6, 5, 7, 1), 1.4); } else shape(c, RUST, box(9, -5, 8, 9, 1));
+      c.save(); c.translate(-Math.cos(a) * 15, -Math.sin(a) * 12 + 4);
+      smoke(c, -13, -25, t);
+      shape(c, RUST, box(-16, -24, 6, 18)); shape(c, k.main, box(-16, -20, 6, 4), 1.4);
+      shape(c, CONCRETE, poly(-19, 8, -16, -9, 13, -9, 16, 8)); shape(c, k.main, poly(-16, -9, -11, -15, 9, -15, 13, -9));
+      shape(c, INK, poly(-9, 8, -7, -3, 5, -3, 7, 8), 0); shape(c, LAMP, box(-6, 1, 10, 2), 0);
+      shape(c, null, line(10, -13, 10, -37), 2.4);
+      shape(c, k.main, poly(10, -37, 27, -35 + w, 24, -30.5 + w, 27, -26 + w, 10, -25), 1.8);
+      A.emblem(c, p, 17, -31 + w * 0.6, 3);
+      c.restore();
+    },
+    // A squat machine with a toothed wheel.
+    harvester(c, k, t) {
+      pad(c, k, 22);
+      shape(c, RUST, box(-15, -22, 5, 12)); shape(c, k.main, poly(-17, 4, -15, -12, 6, -12, 9, 4)); shape(c, k.dark, box(-12, -8, 9, 6, 1), 1.4); shape(c, LAMP, box(-10.5, -6.5, 6, 3), 0);
+      c.save(); c.translate(11, -4); c.rotate(t * 1.3);
+      shape(c, STEEL, (c) => { for (let i = 0; i < 16; i++) { const q = i % 4 < 2 ? 11.5 : 8.6, a = (i * TAU) / 16; c.lineTo(Math.cos(a) * q, Math.sin(a) * q); } c.closePath(); });
+      shape(c, DARK, disc(0, 0, 4.6), 1.8); shape(c, LAMP, disc(0, 0, 1.6), 0);
+      c.restore();
+    },
+    // Derrick with a flare on top.
+    rig(c, k, t) {
+      pad(c, k, 22);
+      shape(c, RUST, box(8, -7, 11, 11, 3)); shape(c, k.main, box(8, -4, 11, 3), 0);
+      for (const [w, col] of [[4.6, INK], [2, k.main]]) {
+        shape(c, null, line(-14, 3, -3, -34, 3, -34, 9, 3), w, col);
+        shape(c, null, line(-11.5, -6, 6.5, -6, -8, -17, 4.5, -17, -5.5, -26, 2.5, -26), w * 0.72, col);
+      }
+      shape(c, null, line(-2.5, 2, -2.5, -24 + Math.sin(t * 2.2) * 5), 2.4, STEEL);
+      const f = 1 + 0.2 * Math.sin(t * 11) + 0.12 * Math.sin(t * 17);
+      halo(c, 0, -42, 19, '#ff9a3d', 0.55);
+      shape(c, '#ff8a3a', (c) => { c.moveTo(-4, -35); c.quadraticCurveTo(-6, -41, 0.5, -35 - 13 * f); c.quadraticCurveTo(6, -41, 4, -35); c.closePath(); }, 1.8);
+      shape(c, LAMP, disc(0, -38, 2), 0);
+    },
+    // Saw-tooth hall with a vat of nanites.
+    factory(c, k, t, p, o) {
+      pad(c, k, 28);
+      if (!o.off) { smoke(c, 13, -34, t); smoke(c, 20, -29, t + 2.2); }
+      shape(c, RUST, box(10, -34, 6, 22)); shape(c, RUST, box(18, -29, 6, 20)); shape(c, k.main, box(10, -30, 6, 4), 1.3);
+      shape(c, CONCRETE, box(-24, -12, 47, 18, 1));
+      for (const x of [-24, -12, 0]) shape(c, k.main, poly(x, -12, x, -23, x + 12, -12));
+      shape(c, INK, box(12, -5, 7, 11), 0);
+      if (!o.off) halo(c, -9, -2, 22, NANO, 0.5 + 0.2 * Math.sin(t * 2));
+      shape(c, o.off ? DARK : NANO, box(-20, -7, 27, 8, 4), 2);
+      if (!o.off) for (let i = 0; i < 5; i++) shape(c, '#fff', disc(-16 + ((i * 5.1 + t * 4) % 20), -3 + Math.sin(t * 3 + i * 2) * 1.8, 0.9), 0);
+    },
+    // Centrifuges round a glowing core.
+    concentrator(c, k, t, p, o) {
+      pad(c, k, 28);
+      if (!o.off) halo(c, 0, -14, 36, GLOW, 0.5 + 0.15 * Math.sin(t * 2.4));
+      shape(c, STEEL, box(-22, -19, 11, 22, 5)); shape(c, STEEL, box(11, -19, 11, 22, 5));
+      shape(c, k.main, box(-22, -11, 11, 5), 1.5); shape(c, k.main, box(11, -11, 11, 5), 1.5);
+      shape(c, DARK, box(-9, -29, 18, 34, 7)); shape(c, o.off ? '#4b5557' : GLOW, box(-5, -24, 10, 22, 5), 1.8);
+      if (!o.off) for (let i = 0; i < 3; i++) shape(c, null, line(-4, -20 + ((i * 8 + t * 9) % 18), 4, -20 + ((i * 8 + t * 9) % 18)), 1.6, 'rgba(12,14,16,.45)');
+      shape(c, null, line(-16, -19, -16, -25, -8, -25), 3); shape(c, null, line(16, -19, 16, -25, 8, -25), 3);
+      shape(c, k.main, box(-9, 0, 18, 6, 2));
     },
     tower(c, k, t) {
       pad(c, k, 21);
@@ -149,15 +216,22 @@
       shape(c, k.main, poly(-12, 7, -11, -5, -4, -9, 7, -8, 10, 7)); shape(c, LAMP, box(-1, -4, 6, 3), 1.2);
       c.restore();
     },
-    fort(c, k, t, p) {
-      const star = (r1, r2, y) => (c) => { for (let i = 0; i < 12; i++) { const r = i % 2 ? r2 : r1, a = (i * TAU) / 12; c.lineTo(Math.cos(a) * r, y + Math.sin(a) * r * 0.86); } c.closePath(); };
-      halo(c, 0, 0, 27, GLOW, 0.3 + 0.1 * Math.sin(t * 2));
-      shape(c, INK, star(21, 14, 5)); shape(c, k.dark, star(21, 14, 3)); shape(c, STEEL, star(21, 14, 0));
-      shape(c, CONCRETE, disc(0, -2, 12, 10.5)); shape(c, k.main, disc(0, -5, 9.5, 8.2));
-      A.emblem(c, p, 0, -5, 4);
+    // Pylon with a burning lens.
+    laser(c, k, t) {
+      pad(c, k, 22);
+      halo(c, 0, -36, 27, GLOW, 0.6 + 0.15 * Math.sin(t * 2.7));
+      shape(c, DARK, poly(-13, 4, -5, -27, 5, -27, 13, 4)); shape(c, k.main, poly(-10.6, -5, -9.2, -11, 9.2, -11, 10.6, -5), 1.6); shape(c, k.main, poly(-7.9, -16, -6.6, -21, 6.6, -21, 7.9, -16), 1.6);
+      shape(c, STEEL, poly(-11, -29, -7, -26, 7, -26, 11, -29, 8, -41, 5, -33, -5, -33, -8, -41));
+      shape(c, GLOW, poly(0, -45, 5.5, -37, 0, -29, -5.5, -37), 2); shape(c, '#fff', poly(0, -41, 2, -37, 0, -34, -2, -37), 0);
+    },
+    // Two steel gates on a round pier.
+    locks(c, k, t, p) {
+      shape(c, INK, disc(0, 5, 19, 16)); shape(c, k.dark, disc(0, 3, 19, 16)); shape(c, STEEL, disc(0, 0, 19, 16));
+      for (const s of [-1, 1]) { c.save(); c.scale(s, 1); shape(c, '#e5b32f', poly(2, -10, 15, -7, 15, 7, 2, 10), 2.2); shape(c, INK, poly(5, -9.4, 9, -8.4, 5, 0, 2, 0, 2, -5), 0); shape(c, INK, poly(12, -7.6, 15, -7, 15, -3, 9, 8.4, 5, 9.2), 0); c.restore(); }
+      shape(c, k.main, disc(0, -4, 8, 7.4)); A.emblem(c, p, 0, -4, 3.4);
     },
   };
-  A.drawStruct = (c, type, p, t = 0, deep = false) => STRUCTS[type](c, A.COLORS[p], t, p, deep);
+  A.drawStruct = (c, type, p, t = 0, o = {}) => STRUCTS[type](c, A.COLORS[p], t, p, o);
 
   /* ---------- resource tokens, about 24px across ---------- */
   const TOKENS = [
@@ -166,12 +240,17 @@
       shape(c, null, (c) => { c.moveTo(-1, 9); c.quadraticCurveTo(-6, 2, -6, -4); c.moveTo(0, 8); c.quadraticCurveTo(5, 2, 7, -4); }, 1.6);
     },
     (c) => {
+      shape(c, '#7c8583', poly(-11, 8, -9, -3, -3, -1, -4, 8)); shape(c, '#cf7440', poly(-4, 8, -2, -10, 3, -6, 5, -9, 5, 8));
+      shape(c, '#a4532c', poly(5, 8, 5, -1, 11, 1, 11, 8)); shape(c, INK, box(-1, -3, 3, 3), 0); shape(c, INK, box(-1, 2, 3, 3), 0);
+      shape(c, null, line(-8, -2, -8, -8), 1.7);
+    },
+    (c) => {
       shape(c, '#57476f', (c) => { c.moveTo(0, -12); c.bezierCurveTo(4, -5, 9, -1, 9, 4); c.arc(0, 4, 9, 0, Math.PI); c.bezierCurveTo(-9, -1, -4, -5, 0, -12); }, 2.2);
       shape(c, null, (c) => { c.arc(0, 4, 5, 0.6 * Math.PI, 1.05 * Math.PI); }, 2.4, '#cbb8ec');
     },
     (c) => {
-      shape(c, '#a4532c', poly(-11, 7, -7, -3, 9, -3, 12, 7)); shape(c, '#e08a52', poly(-7, -3, -3, -9, 7, -9, 9, -3));
-      shape(c, '#f7bd8d', poly(-7, 4, -5, 0, 0, 0, -1, 4), 0);
+      const cell = (x, y, col) => { shape(c, col, (c) => { for (let i = 0; i < 6; i++) c.lineTo(x + Math.cos((i * TAU) / 6 + TAU / 12) * 6, y + Math.sin((i * TAU) / 6 + TAU / 12) * 6); c.closePath(); }, 2); shape(c, INK, disc(x, y, 1.7), 0); };
+      cell(-5.3, 4.4, NANO); cell(5.3, 4.4, NANO); cell(0, -4.8, '#ffc2de');
     },
     (c) => {
       shape(c, GLOW, disc(0, 0, 11));
@@ -197,6 +276,16 @@
         shape(c, null, stem, 7.5); shape(c, null, stem, 3.8, g);
       }
     },
+    // What is left of a tower block, standing in rubble or in the sea.
+    (c, t, sea, i = 0) => {
+      const h = [30, 24, 27][i % 3];
+      if (sea) shape(c, 'rgba(190,215,190,.28)', disc(0, 6, 16, 6), 0);
+      else shape(c, '#4a443c', poly(-15, 8, -10, 2, 11, 2, 16, 8, 8, 11, -9, 11), 2);
+      shape(c, '#6d6a60', poly(-8, 7, -8, 7 - h * 0.8, -4, 3 - h, 0, 8 - h, 4, 6 - h * 0.72, 9, 9 - h * 0.6, 9, 7));
+      shape(c, null, line(-6, 4 - h * 0.8, -7, -2 - h), 1.8, RUST); shape(c, null, line(6, 7 - h * 0.62, 9, -h * 0.7), 1.8, RUST);
+      for (let b = 0; b < 3; b++) { shape(c, b === i % 3 ? LAMP : '#1b1d1e', box(-5.5, 1 - b * 6.5, 4, 3.4), 0); if (b < 2) shape(c, '#1b1d1e', box(2, 1 - b * 6.5, 4, 3.4), 0); }
+      if (sea) shape(c, null, (c) => { c.ellipse(0, 6, 13, 4, 0, 0.15 * Math.PI, 0.85 * Math.PI); }, 2, 'rgba(205,225,200,.6)');
+    },
     (c, t, sea) => {
       shape(c, sea ? '#6f6391' : '#83769c', disc(0, 0, 13.5, 7.5), 2);
       shape(c, '#14121a', disc(0, 0, 10.5, 5.2), 0);
@@ -204,24 +293,16 @@
       const f = (t * 0.4) % 1;
       if (t) shape(c, '#3a3247', disc(3, 0.5 - f, 1 + f * 2.6), 1, '#8d7bb0');
     },
-    (c) => {
-      shape(c, '#8f4826', poly(-13, 7, -10, -3, -4, -6, 1, -1, 2, 7)); shape(c, '#cf7440', poly(-1, 7, 0, -5, 6, -9, 12, -3, 13, 7));
-      shape(c, '#f0a572', poly(3, -3, 6, -6, 9, -3, 6, 0), 0); shape(c, '#c4693a', poly(-9, -1, -5, -4, -3, -1), 0);
-    },
+    () => {},
     (c, t) => {
       halo(c, 0, -2, 25, GLOW, 0.6 + 0.2 * Math.sin(t * 2.2));
       shape(c, '#5b6660', disc(0, 5, 12, 5.5), 1.8);
       for (const [x, y, h] of [[-5, 4, 13], [5, 4, 11], [0, 7, 16]]) shape(c, GLOW, poly(x - 3, y, x - 3, y - h + 3, x, y - h, x + 3, y - h + 3, x + 3, y), 1.7);
     },
   ];
-  A.drawUnit = (c, r, t, sea) => UNITS[r](c, t, sea);
+  A.drawUnit = (c, r, t, sea, i) => UNITS[r](c, t, sea, i);
 
   const deadTree = (c, x, y, s) => { c.save(); c.translate(x, y); c.scale(s, s); shape(c, null, line(0, 5, 0, -10, -6, -17), 3); shape(c, null, line(0, -6, 6, -13), 2.2); shape(c, null, line(-3, -13, -1, -20), 1.8); c.restore(); };
-  function ruin(c, x, y, w, h, rnd) {
-    const j = () => rnd() * 7;
-    shape(c, '#57564e', poly(x, y, x, y - h + j(), x + w * 0.3, y - h - j(), x + w * 0.55, y - h + 5 + j(), x + w, y - h * 0.62, x + w, y));
-    for (let a = 0; a < 2; a++) for (let b = 0; b < h / 11 - 1.4; b++) shape(c, rnd() < 0.13 ? LAMP : '#1b1d1e', box(x + 3 + a * (w / 2 - 1), y - 9 - b * 10, w / 2 - 5, 5), 0);
-  }
   A.scenery = function (c, tile, rnd) {
     if (tile.mount) {
       const crag = (x, y, s) => {
@@ -234,31 +315,28 @@
       crag(-14, -14, 0.62); crag(3, -3, 0.98);
       return;
     }
-    // Cracks everywhere, ruins where there is nothing to dig up.
+    // Cracks everywhere, rubble round the ruins, dead trees elsewhere.
     for (let i = 0; i < 3; i++) {
       let x = (rnd() - 0.5) * 60, y = (rnd() - 0.5) * 56; const p = [x, y];
       for (let k = 0; k < 3; k++) { x += (rnd() - 0.5) * 20; y += rnd() * 9; p.push(x, y); }
       shape(c, null, line(...p), 1.5, 'rgba(12,14,16,.5)');
     }
-    if (tile.res.some(Boolean)) { deadTree(c, -22 + rnd() * 6, -20, 0.8); if (rnd() < 0.6) deadTree(c, 22, -17, 0.65); }
-    else {
-      ruin(c, -30, 12, 18, 25 + rnd() * 16, rnd); ruin(c, 9, 8, 21, 28 + rnd() * 18, rnd); ruin(c, -11, 23, 17, 13 + rnd() * 12, rnd);
-      deadTree(c, 27, 25, 0.7);
-    }
+    if (tile.res[1]) { for (let i = 0; i < 4; i++) shape(c, '#57534a', box(-34 + rnd() * 60, -34 + rnd() * 22, 5 + rnd() * 9, 4 + rnd() * 6), 1.4); }
+    else { deadTree(c, -24 + rnd() * 6, -20, 0.8); if (rnd() < 0.7) deadTree(c, 24, -15, 0.65); }
   };
 
   /* ---------- small images for the HTML interface ---------- */
   const cache = new Map();
-  A.thumb = function (kind, type, p = 0, size = 48, deep = false) {
-    const key = [kind, type, p, size, deep].join();
+  A.thumb = function (kind, type, p = 0, size = 48) {
+    const key = [kind, type, p, size].join();
     if (cache.has(key)) return cache.get(key);
     const cv = document.createElement('canvas');
     cv.width = cv.height = size * 2;
     const c = cv.getContext('2d');
     c.scale((size * 2) / 64, (size * 2) / 64);
     c.translate(32, 32);
-    if (kind === 'ship') { const z = { skiff: 1.45, lancer: 1.15, manta: 1.15, bombard: 1.2, spectre: 1.05 }[type] || 0.98; c.rotate(-0.5); c.scale(z, z); if (type === 'manta') c.translate(4, 0); A.drawShip(c, type, p); }
-    else if (kind === 'struct') { const [y, z] = { port: [16, 0.98], harvester: [13, 1.25], tower: [15, 1.25], fort: [0, 1.4] }[type]; c.translate(type === 'port' ? -2 : 0, y); c.scale(z, z); A.drawStruct(c, type, p, 0, deep); }
+    if (kind === 'ship') { const z = { skiff: 1.45, gunboat: 1.15, support: 1.2, manta: 1.15, sentinel: 1.12, disrupter: 1.1 }[type] || 0.95; c.rotate(-0.5); c.scale(z, z); if (type === 'manta') c.translate(4, 0); A.drawShip(c, type, p); }
+    else if (kind === 'struct') { const [y, z] = { harbor: [3, 0.8], harvester: [9, 1.3], rig: [16, 1.02], factory: [12, 1.02], concentrator: [11, 1.02], tower: [15, 1.25], laser: [18, 1.02], locks: [0, 1.5] }[type]; c.translate(type === 'harbor' ? -5 : 0, y); c.scale(z, z); A.drawStruct(c, type, p); }
     else if (kind === 'res') { c.scale(2.3, 2.3); A.drawToken(c, type); }
     else if (kind === 'emblem') { shape(c, A.COLORS[p].main, disc(0, 0, 27), 5); A.emblem(c, p, 0, p === 1 ? 2 : 0, 11); }
     const url = cv.toDataURL();

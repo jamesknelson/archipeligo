@@ -1,6 +1,8 @@
 # archipeligo
 
-A turn-based naval strategy game among the ruins of a drowned world, for 2–4 players: people sharing one device, computer players, or a mix. English and Japanese, chosen per player. Destroy every enemy port to win.
+A turn-based naval strategy game among the ruins of a drowned world, for 2–4 players: people sharing one device, computer players, or a mix. English and Japanese, chosen per player. Destroy every enemy harbor to win.
+
+The climb: scrap builds oil rigs, scrap and oil run factories that make nanites, nanites and oil run concentrators that make uranium. Each step unlocks stronger ships. Factories and concentrators speed up the longer they run, and every hit sets them back.
 
 ## Run it
 
@@ -26,6 +28,7 @@ To play on a phone, serve the folder and open it over your Wi-Fi:
 | `public/js/audio.js` | Synthesised music and effects |
 | `public/js/main.js` | Setup, input, panels, dialogs |
 | `public/turn/` | Previews for shared links, written by `tools/turn-pages.js` |
+| `public/v1/` | The first edition, frozen, so games started before the redesign can be finished |
 | `public/icons/`, `favicon.ico`, `manifest.webmanifest` | Home screen and tab icons, and the picture shown when a link is shared |
 
 To rebalance the game, edit the tables at the top of `public/js/rules.js`; the help screen and unit panels read from them.
@@ -38,6 +41,7 @@ There is no server. A link carries the game as it stood when the next player las
 - Only the seed of the map is sent, so the map generator must give the same result in every browser. A test guards this.
 - After a change to costs or stats, games in progress carry on; moves that are no longer legal are left out of the replay.
 - After a change to the map generator, or to the layout in `link.js` (raise `FORMAT` when you do that), old links stop opening.
+- Links that start with `a` belong to the first edition and are sent on to `public/v1/`. That folder keeps its saves under `archipeligo.save` and `archipeligo.links`; the current game uses `archipeligo.game` and `archipeligo.rounds`. Once nobody has an old game left, the folder can go, along with the lines in `main.js` that point to it.
 
 ## Check it
 

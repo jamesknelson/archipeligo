@@ -9,8 +9,8 @@
 (function () {
   const A = (globalThis.Archi = globalThis.Archi || {});
 
-  A.RES = ['kelp', 'oil', 'iron', 'uranium'];
-  const KELP = 0, OIL = 1, IRON = 2, URANIUM = 3;
+  A.RES = ['kelp', 'scrap', 'oil', 'nanites', 'uranium'];
+  const KELP = 0, SCRAP = 1, OIL = 2, URANIUM = 4;
 
   A.rng = function (seed) {
     let a = seed >>> 0;
@@ -127,11 +127,11 @@
     return isle;
   }
 
-  function tryBoard(R, players, rnd, old) {
+  function tryBoard(R, players, rnd) {
     const G = geometry(R);
     const { tiles, verts, edges } = G;
     const isle = growIslands(G, rnd);
-    for (const t of tiles) { t.land = isle[t.i] > 0; t.isle = isle[t.i]; t.mount = false; t.res = [0, 0, 0, 0]; }
+    for (const t of tiles) { t.land = isle[t.i] > 0; t.isle = isle[t.i]; t.mount = false; t.res = [0, 0, 0, 0, 0]; }
 
     // Vertices are water or land. Where different islands meet it is always
     // water, which is what cuts channels between neighbouring tiles.
@@ -164,11 +164,13 @@
       v.nav = v.e.some((e) => edges[e].nav);
       v.open = v.nav || v.water; // no solid ground right at this corner
       v.coast = v.nav && v.landTiles > 0;
+      // Where a channel between two pieces of land begins or runs on.
+      v.pass = v.e.some((e) => edges[e].nav && edges[e].t.length === 2 && edges[e].t.every((t) => tiles[t].land));
     }
 
     G.starts = pickStarts(G, players, rnd);
     if (!G.starts) return null;
-    placeResources(G, rnd, old);
+    placeResources(G, rnd);
 
     // Distances between vertices along edges, for weapon ranges.
     const N = verts.length, dist = new Uint8Array(N * N).fill(255), q = new Int32Array(N);
@@ -185,9 +187,9 @@
     return G;
   }
 
-  /** Starting ports: well spread, on open shores, about equally central. */
+  /** Starting harbors: well spread, on open shores with land beside them, about equally central. */
   function pickStarts(G, players, rnd) {
-    const cands = G.tiles.filter((t) => t.land && t.e.filter((e) => G.edges[e].nav).length >= 3);
+    const cands = G.tiles.filter((t) => t.land && t.e.filter((e) => G.edges[e].nav).length >= 3 && t.n.filter((n) => n >= 0 && G.tiles[n].land).length >= 2 && t.n.some((n) => n >= 0 && !G.tiles[n].land));
     if (cands.length < players) return null;
     let best = null, bestScore = -1e9;
     for (let k = 0; k < 400; k++) {
@@ -202,66 +204,78 @@
     return best;
   }
 
-  /** Each tile holds up to three units in all, of one or two kinds. */
-  function placeResources(G, rnd, old) {
+  /** What lies where. Scrap is what is left of the cities: every harbor stands
+   *  in the middle of one, with more scattered about. Oil is never next to a
+   *  starting harbor. Uranium is out at sea: one deposit on each player's side
+   *  and the rest to fight over. */
+  function placeResources(G, rnd) {
     const { tiles } = G, starts = G.starts.map((i) => tiles[i]);
     const home = (t) => Math.min(...starts.map((s) => hexDist(s, t)));
-    const land = tiles.filter((t) => t.land), sea = tiles.filter((t) => !t.land);
     const roll = (n) => 1 + Math.floor(rnd() * n);
+    const inner = tiles.filter((t) => t.ring < G.R), land = tiles.filter((t) => t.land);
+    const shore = (t) => t.land || t.n.some((n) => n >= 0 && tiles[n].land);
+    const bare = (t) => !t.res.some(Boolean) && !t.mount;
 
-    // Mountains stop gunfire. They hold the richest iron.
-    const peaks = Math.round(land.length * 0.22);
-    shuffle(land.filter((t) => home(t) > 0), rnd).slice(0, peaks).forEach((t) => { t.mount = true; t.res[IRON] = roll(3); });
-    for (const t of land) {
-      if (t.mount || !home(t)) continue;
-      const r = rnd();
-      if (r < 0.3) t.res[IRON] = roll(2);
-      else if (r < 0.52) t.res[OIL] = roll(2);
-      else if (r < 0.68) { t.res[IRON] = 1; t.res[OIL] = roll(2); }
-    }
-    for (const t of sea) {
-      if (t.ring === G.R && rnd() < 0.45) continue;
-      const r = rnd();
-      if (r < 0.28) t.res[KELP] = roll(3);
-      else if (r < 0.38) t.res[OIL] = roll(2);
-      else if (r < 0.46) { t.res[KELP] = roll(2); t.res[OIL] = 1; }
-    }
-    // Uranium lies out in the water, away from everybody's doorstep.
-    const far = shuffle(sea.filter((t) => t.ring < G.R && home(t) >= 2), rnd);
-    // Games saved before version 3 keep the map they started on.
-    const deep = old ? far.sort((a, b) => home(b) - home(a) + (rnd() - 0.5) * 3)
-      : far.map((t) => ({ t, k: home(t) + rnd() * 3 })).sort((a, b) => b.k - a.k).map((f) => f.t);
-    let left = Math.max(G.starts.length + 1, Math.round(tiles.length / 15));
-    for (const gap of [3, 2, 1])
-      for (const t of deep) {
-        if (!left) break;
-        if (deep.some((d) => d.res[URANIUM] && hexDist(d, t) < gap)) continue;
-        if (t.res[KELP] + t.res[OIL] > 1) { t.res[KELP] = Math.min(1, t.res[KELP]); t.res[OIL] = 0; }
-        t.res[URANIUM] = roll(2);
-        left--;
-      }
-    // Nobody starts without the basics within reach.
+    const peaks = Math.round(land.length * 0.17);
+    shuffle(land.filter((t) => home(t) > 1), rnd).slice(0, peaks).forEach((t) => { t.mount = true; });
+
+    // Home cities: the same amount for everybody.
     for (const s of starts) {
-      const by = tiles.filter((t) => hexDist(s, t) === 1), wide = tiles.filter((t) => hexDist(s, t) <= 2 && t !== s);
-      const grant = (r, want, ok) => {
-        let have = by.reduce((n, t) => n + t.res[r], 0);
-        for (const pool of [by, wide])
-          for (const t of shuffle(pool.filter((t) => ok(t) && home(t) > 0), rnd))
-            while (have < want && t.res.reduce((a, b) => a + b) < 3 && t.res.filter((n, i) => n && i !== r).length < 2) { t.res[r]++; have++; }
-      };
-      grant(KELP, 3, (t) => !t.land);
-      grant(IRON, 2, (t) => t.land);
-      grant(OIL, 2, () => true);
+      const by = shuffle(tiles.filter((t) => hexDist(s, t) === 1), rnd);
+      const dry = by.filter((t) => t.land), wet = by.filter((t) => !t.land), kelp = [2, 2], scrap = [2, 2, 1];
+      // Leave the last piece of dry land clear: there has to be room for a factory.
+      for (const t of wet) if (kelp.length && bare(t)) t.res[KELP] = kelp.pop();
+      for (const t of [...dry.slice(1), ...wet]) if (scrap.length && bare(t)) t.res[SCRAP] = scrap.pop();
+      for (const t of shuffle(tiles.filter((t) => hexDist(s, t) === 2 && home(t) === 2 && t.ring < G.R), rnd)) {
+        if (!bare(t)) continue;
+        if (kelp.length && !t.land) t.res[KELP] = kelp.pop();
+        else if (scrap.length && shore(t)) t.res[SCRAP] = scrap.pop();
+        else if (shore(t) && rnd() < 0.2) t.res[SCRAP] = 1;
+      }
+    }
+    // Uranium, before the sea fills up.
+    const lodes = [], deep = shuffle(inner.filter((t) => !t.land && bare(t)), rnd);
+    const lode = (t) => { if (t) { t.res[URANIUM] = 1; lodes.push(t); } };
+    const apart = (t, d) => lodes.every((l) => hexDist(l, t) >= d);
+    for (const s of starts) {
+      const mine = (d) => deep.find((t) => hexDist(s, t) === d && home(t) === d && starts.every((o) => o === s || hexDist(o, t) > d) && bare(t) && apart(t, 2));
+      lode(mine(3) || mine(2) || mine(4));
+    }
+    const total = starts.length + Math.max(1, Math.round(tiles.length / 45));
+    for (const [gap, far] of [[3, 3], [2, 3], [2, 2], [1, 2]]) for (const t of deep) if (lodes.length < total && bare(t) && home(t) >= far && apart(t, gap)) lode(t);
+
+    // Lost cities, away from everybody's.
+    const cores = [];
+    for (const t of shuffle(land.filter((t) => home(t) >= 3 && bare(t)), rnd)) {
+      if (cores.length >= Math.max(1, Math.round(tiles.length / 32))) break;
+      if (cores.some((c) => hexDist(c, t) < 3)) continue;
+      cores.push(t);
+      t.res[SCRAP] = 3;
+      for (const n of t.n) if (n >= 0 && bare(tiles[n]) && home(tiles[n]) > 1 && shore(tiles[n]) && rnd() < 0.45) tiles[n].res[SCRAP] = roll(2);
+    }
+    // Oil lies between and around the harbors, but never beside one.
+    for (const t of inner) if (home(t) >= 2 && bare(t) && rnd() < 0.27) t.res[OIL] = roll(2);
+    for (const s of starts) {
+      const near = shuffle(inner.filter((t) => hexDist(s, t) <= 3 && home(t) >= 2 && !t.mount && !t.res[URANIUM]), rnd).sort((a, b) => hexDist(s, a) - hexDist(s, b));
+      let have = near.reduce((n, t) => n + (hexDist(s, t) === 2 ? t.res[OIL] : 0), 0);
+      for (const t of near) if (have < 3 && bare(t)) { t.res[OIL] = 2; have += 2; }
+      for (const t of near) if (have < 3 && !t.res[OIL]) { t.res = [0, 0, 2, 0, 0]; have += 2; }
+    }
+    // Kelp drifts through whatever sea is left, and round the odd oil field.
+    for (const t of tiles) {
+      if (t.land || t.res[URANIUM] || t.res[SCRAP] || home(t) < 2) continue;
+      if (bare(t) && rnd() < (t.ring === G.R ? 0.16 : 0.42)) t.res[KELP] = roll(3);
+      else if (t.res[OIL] && rnd() < 0.25) t.res[KELP] = 1;
     }
   }
 
   const cache = new Map();
-  A.board = function (seed, R, players, old = false) {
-    const key = seed + ':' + R + ':' + players + (old ? ':old' : '');
+  A.board = function (seed, R, players) {
+    const key = seed + ':' + R + ':' + players;
     if (cache.has(key)) return cache.get(key);
     const rnd = A.rng(seed);
     let G = null;
-    for (let i = 0; i < 400 && !G; i++) G = tryBoard(R, players, rnd, old);
+    for (let i = 0; i < 400 && !G; i++) G = tryBoard(R, players, rnd);
     if (!G) throw new Error('could not generate a board for ' + key);
     if (cache.size > 4) cache.clear();
     cache.set(key, G);

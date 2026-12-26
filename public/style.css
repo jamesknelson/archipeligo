@@ -55,6 +55,7 @@ button, input, select { font: inherit; color: inherit; }
 .good.low { background: #6d2415; }
 #dock { display: flex; flex-direction: column; align-items: center; gap: 10px; }
 #panel { max-width: min(680px, 100%); }
+#panel:has(.cards) { max-width: min(1000px, 100%); }
 #panel:empty { display: none; }
 .sheet { pointer-events: auto; border: 3px solid var(--ink); border-radius: 7px; background: var(--paper); box-shadow: 0 4px 0 var(--ink); padding: 10px 14px; font-size: 15px; }
 .sheet p { color: var(--soft); }
@@ -67,6 +68,8 @@ b.warn { color: #ffa27f; }
 .amt img { width: 26px; height: 26px; }
 .unit p .price, .facts .price { display: inline-flex; vertical-align: middle; }
 .unit .btn .price { margin-top: 1px; }
+.btns { display: grid; gap: 7px; flex: none; }
+.facts .price { gap: 3px; }
 .unit .btn .lack { color: inherit; }
 .unit { display: flex; gap: 12px; align-items: center; }
 .unit > img { width: 58px; height: 58px; flex: none; }
@@ -77,7 +80,7 @@ b.warn { color: #ffa27f; }
 .facts .bad { color: #ff8a66; } .facts .fine { color: #9fcf63; }
 .cards { display: flex; align-items: flex-start; gap: 8px; overflow-x: auto; padding: 2px 2px 7px; scrollbar-width: none; }
 .cards::-webkit-scrollbar { display: none; }
-.cards button { flex: 1 0 116px; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 6px 7px; border: 3px solid var(--seam); border-radius: 5px; background: var(--mist); font-weight: 800; font-size: 14px; line-height: 1.2; cursor: pointer; }
+.cards button { flex: 1 0 112px; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 6px 7px; border: 3px solid var(--seam); border-radius: 5px; background: var(--mist); font-weight: 800; font-size: 14px; line-height: 1.2; cursor: pointer; }
 .cards button.on { border-color: var(--ink); background: var(--me-light); color: var(--ink); }
 .cards button.on .lack { color: #8a1c08; }
 .cards button.dear > * { opacity: .5; }
@@ -156,16 +159,16 @@ b.warn { color: #ffa27f; }
 #card { width: min(460px, 100%); max-height: 100%; overflow-y: auto; overscroll-behavior: contain; padding: 20px 22px 22px; border: 4px solid var(--ink); border-radius: 9px; background: var(--paper); box-shadow: 0 7px 0 var(--ink); outline: none; animation: drop .22s; }
 #card.wide { width: min(780px, 100%); }
 #card h2 { font-size: 27px; line-height: 1.15; margin-bottom: 12px; }
-#card.mid { text-align: center; }
+#card.mid { position: relative; text-align: center; }
+#card .globe { position: absolute; top: 12px; right: 12px; }
+#card.mid > .globe + h2 { padding: 0 48px; }
 #card .big { width: 104px; height: 104px; }
 #card .fuss { margin-top: 9px; color: var(--hazard); }
 #card .url { width: 100%; height: 44px; padding: 0 9px; border: 3px solid var(--ink); border-radius: 5px; background: var(--mist); font-size: 16px; user-select: text; -webkit-user-select: text; }
 #card .stack { display: grid; gap: 10px; margin-top: 16px; }
-.picks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 5px 0 14px; }
-.picks button { display: flex; flex-direction: column; align-items: center; padding: 6px 2px; border: 3px solid var(--seam); border-radius: 5px; background: var(--mist); font-weight: 800; font-size: 14px; cursor: pointer; }
-.picks button.on { border-color: var(--ink); background: var(--hazard); color: var(--ink); }
-.picks button:disabled { opacity: .4; cursor: default; }
-.picks img { width: 36px; height: 36px; }
+.steps { display: grid; gap: 7px; margin: 4px 0 10px; justify-items: start; }
+.step { display: flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 5px; background: var(--mist); }
+.step img { width: 34px; height: 34px; vertical-align: middle; } .step i { font-style: normal; font-weight: 900; color: var(--soft); }
 table { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
 th, td { padding: 6px 5px; border-bottom: 2px solid var(--mist); text-align: center; }
 th:first-child, td:first-child { text-align: left; }
@@ -178,6 +181,7 @@ th:first-child, td:first-child { text-align: left; }
 .item .price { justify-content: flex-start; }
 .item .meta { display: flex; flex-wrap: wrap; gap: 0 11px; font-weight: 800; font-size: 14px; }
 .dmg img { width: 40px; height: 40px; vertical-align: middle; }
+.dmg th, .dmg td { padding: 5px 2px; }
 .dmg td.hi { background: #5c7a2c; font-weight: 900; } .dmg td.lo { color: #8f948f; }
 .closer { position: sticky; bottom: -4px; width: 100%; margin-top: 14px; }
 
@@ -194,12 +198,14 @@ th:first-child, td:first-child { text-align: left; }
   .chip img { width: 26px; height: 26px; }
   .many .chip .mini { display: none; }
   #stock { justify-self: stretch; }
-  .good { flex: 1; justify-content: center; padding: 3px 4px; font-size: 18px; }
-  .good img { width: 26px; height: 26px; }
+  .good { flex: 1; justify-content: center; gap: 2px; padding: 3px 2px; font-size: 17px; }
+  .good img { width: 23px; height: 23px; }
+  .good small { font-size: 12px; min-width: 0; }
+  .btns .btn { padding: 5px 8px; font-size: 14px; }
   #dock, #bar { width: 100%; }
   #panel { width: 100%; }
   .sheet { padding: 9px 11px; }
-  .cards button { flex-basis: 108px; }
+  .cards button { flex-basis: 98px; }
   #bar { gap: 5px; }
   .tool { flex: 1 1 0; width: auto; height: 62px; font-size: 13px; padding: 2px; }
   .tool.end { flex-grow: 1.35; width: auto; font-size: 16px; }
@@ -211,7 +217,7 @@ th:first-child, td:first-child { text-align: left; }
   .seat { grid-template-columns: 34px 1.15fr 1.1fr 1fr; gap: 5px; }
   .seat img { width: 34px; height: 34px; }
   #card { padding: 16px; }
-  .dmg img { width: 31px; height: 31px; }
+  .dmg img { width: 25px; height: 25px; }
 }
 /* A phone on its side has very little height. */
 @media (max-height: 480px) and (min-width: 560px) {

@@ -7,7 +7,7 @@ const plain = (o) => JSON.parse(JSON.stringify(o));
 
 /** Computer players play a game, handing it over by link after every turn.
  *  Each device knows only the link it was given. */
-function relay(seed, R, n, each, limit = 60) {
+function relay(seed, R, n, each, limit = 110) {
   const rnd = A.rng(seed), id = A.link.newId();
   const names = ['James', 'ゆきさん', '', '🐙🐙🐙'];
   const first = A.newGame({ seed, R, players: Array.from({ length: n }, (_, i) => ({ kind: i === 3 ? 'ai' : 'human', level: 2, name: names[i], lang: i % 2 ? 'ja' : 'en' })) });
@@ -35,8 +35,8 @@ function relay(seed, R, n, each, limit = 60) {
 test('games survive being passed by link', () => {
   let longest = 0, done = 0;
   for (const [R, n, games] of [[4, 2, 5], [5, 3, 2], [5, 4, 2], [7, 4, 1]])
-    for (let g = 0; g < games; g++) done += relay(100 + g * 17 + n, R, n, (c) => { longest = Math.max(longest, c.length); assert.match(c, /^a[\w-]+z$/); }).winner >= 0;
-  assert(done >= 8, 'most games finish');
+    for (let g = 0; g < games; g++) done += relay(100 + g * 17 + n, R, n, (c) => { longest = Math.max(longest, c.length); assert.match(c, /^b[\w-]+z$/); }).winner >= 0;
+  assert(done >= 8, 'most games finish: ' + done);
   assert(longest < 3000, 'links stay short: ' + longest);
 });
 
@@ -54,8 +54,8 @@ test('damaged links are refused', () => {
     assert.equal(why(code.slice(0, i)), 'broken', 'cut at ' + i);
     assert.equal(why(code.slice(0, i) + (code[i] === 'B' ? 'C' : 'B') + code.slice(i + 1)), 'broken', 'typo at ' + i);
   }
-  for (const c of ['', 'hello', 'a', 'z', '%E3%81%82']) assert.equal(why(c), 'broken');
-  assert.equal(why('b' + code.slice(1)), 'version');
+  for (const c of ['', 'hello', 'b', 'z', '%E3%81%82']) assert.equal(why(c), 'broken');
+  assert.equal(why('a' + code.slice(1)), 'version');
 });
 
 test('a game survives a change to the rules', () => {
@@ -64,7 +64,7 @@ test('a game survives a change to the rules', () => {
   more.forEach((a) => A.apply(st, a));
   const code = A.link.pack({ id: 5, base, log: [...log, ...more] }, st);
   try {
-    A.SHIPS.skiff.cost = [0, 1, 99, 0];
+    A.SHIPS.skiff.cost = [0, 99, 0, 0, 0];
     const g = A.link.unpack(code);
     assert(g.changed);
     assert.deepStrictEqual(g.log.map((a) => a.t), ['end', 'end'], 'the launch they can no longer afford is left out');

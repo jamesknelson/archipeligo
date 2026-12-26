@@ -2,63 +2,86 @@
  * the game through Archi.apply(state, action), which changes the state and
  * returns a list of events for the UI to animate.
  *
- * Where things stand:  ships on edges {e}, forts on vertices {v}, every other
- * structure in the middle of a tile {tile}.
+ * Where things stand:  ships on edges {e}, locks on vertices {v}, every other
+ * structure in the middle of a tile {tile}. An edge holds one ship on the
+ * surface and one Manta below it.
  */
 (function () {
   const A = globalThis.Archi;
 
-  // Costs are [kelp, oil, iron, uranium]. "eats" is kelp per turn. "slips" sails
-  // under enemy ships; "arcs" fires over mountains.
-  // dmg is keyed by target; "s" is any structure.
+  // Costs are [kelp, scrap, oil, nanites, uranium]. "eats" is kelp per turn.
+  //   under   sails beneath everything, out of sight
+  //   sonar   finds Mantas this many edges away; also spots for the Mothership
+  //   sea     cannot hit anything on land except a harbor
+  //   far     range when a friendly spotter is within A.SPOT edges of the target
+  //   arcs    fires over mountains
+  // dmg is keyed by ship type, or by the class of a structure.
   A.SHIPS = {
-    skiff:     { cost: [0, 1, 1, 0], eats: 1, hp: 4,  move: 5, range: 1, min: 1, weapon: 'scrap',
-                 dmg: { skiff: 2, lancer: 1, manta: 1, bombard: 3, spectre: 1, leviathan: 1, s: 1 } },
-    lancer:    { cost: [0, 1, 3, 0], eats: 1, hp: 8,  move: 3, range: 2, min: 1, weapon: 'cannon',
-                 dmg: { skiff: 4, lancer: 3, manta: 5, bombard: 4, spectre: 4, leviathan: 2, s: 2 } },
-    manta:     { cost: [0, 3, 2, 0], eats: 1, hp: 6,  move: 3, range: 2, min: 1, weapon: 'torpedo', slips: true,
-                 dmg: { skiff: 2, lancer: 2, manta: 3, bombard: 4, spectre: 3, leviathan: 6, s: 2 } },
-    bombard:   { cost: [0, 3, 4, 0], eats: 2, hp: 6,  move: 2, range: 3, min: 2, weapon: 'mortar', arcs: true,
-                 dmg: { skiff: 1, lancer: 2, manta: 1, bombard: 3, spectre: 2, leviathan: 3, s: 6 } },
-    spectre:   { cost: [0, 3, 4, 1], eats: 2, hp: 9,  move: 4, range: 3, min: 1, weapon: 'rail',
-                 dmg: { skiff: 3, lancer: 4, manta: 3, bombard: 5, spectre: 4, leviathan: 5, s: 4 } },
-    leviathan: { cost: [0, 3, 7, 2], eats: 3, hp: 18, move: 2, range: 2, min: 1, weapon: 'reactor',
-                 dmg: { skiff: 4, lancer: 6, manta: 3, bombard: 6, spectre: 6, leviathan: 5, s: 6 } },
+    skiff:      { cost: [0, 2, 0, 0, 0], eats: 1, hp: 4, move: 5, range: 1, min: 1, shots: 1, weapon: 'scrapgun',
+                  dmg: { skiff: 2, gunboat: 1, support: 2, manta: 1, sentinel: 1, disrupter: 2, mothership: 1, leviathan: 1, harbor: 1, tower: 1, works: 1 } },
+    gunboat:    { cost: [0, 5, 0, 0, 0], eats: 2, hp: 8, move: 3, range: 2, min: 1, shots: 1, weapon: 'cannon',
+                  dmg: { skiff: 4, gunboat: 3, support: 3, manta: 3, sentinel: 2, disrupter: 4, mothership: 2, leviathan: 1, harbor: 2, tower: 1, works: 2 } },
+    support:    { cost: [0, 3, 2, 1, 0], eats: 1, hp: 8, move: 4, range: 0, min: 1, shots: 0, weapon: null, heals: 2, reach: 2, dmg: {} },
+    manta:      { cost: [0, 3, 3, 2, 0], eats: 1, hp: 6, move: 3, range: 2, min: 1, shots: 1, weapon: 'torpedo', under: true, sonar: 3, sea: true,
+                  dmg: { skiff: 2, gunboat: 4, support: 4, manta: 3, sentinel: 2, disrupter: 2, mothership: 6, leviathan: 6, harbor: 3, tower: 3, works: 4 } },
+    sentinel:   { cost: [0, 5, 3, 3, 0], eats: 2, hp: 10, move: 4, range: 2, min: 1, shots: 1, weapon: 'depth', sonar: 3, spots: true, sea: true,
+                  dmg: { skiff: 4, gunboat: 2, support: 3, manta: 6, sentinel: 3, disrupter: 3, mothership: 3, leviathan: 2, harbor: 2, tower: 2, works: 2 } },
+    disrupter:  { cost: [0, 3, 4, 3, 0], eats: 2, hp: 7, move: 5, range: 1, min: 1, shots: 1, weapon: 'arc',
+                  dmg: { skiff: 1, gunboat: 2, support: 3, manta: 2, sentinel: 6, disrupter: 3, mothership: 8, leviathan: 8, harbor: 3, tower: 7, works: 6 } },
+    mothership: { cost: [0, 7, 4, 5, 1], eats: 3, hp: 12, move: 2, range: 3, far: 7, min: 2, shots: 1, weapon: 'missile', arcs: true,
+                  dmg: { skiff: 3, gunboat: 4, support: 4, manta: 2, sentinel: 4, disrupter: 3, mothership: 4, leviathan: 5, harbor: 6, tower: 6, works: 5 } },
+    leviathan:  { cost: [0, 9, 4, 4, 4], eats: 4, hp: 20, move: 2, range: 3, min: 1, shots: 2, weapon: 'laser', spots: true,
+                  dmg: { skiff: 4, gunboat: 7, support: 6, manta: 3, sentinel: 5, disrupter: 4, mothership: 6, leviathan: 5, harbor: 6, tower: 5, works: 5 } },
   };
   A.SHIP_TYPES = Object.keys(A.SHIPS);
+  A.SPOT = 3;
 
+  // "hit" is what a tower does to any ship, "ret" what a structure answers an attack with.
   A.STRUCTS = {
-    harvester: { cost: [0, 1, 3, 0], hp: 5 },
-    port:      { cost: [0, 5, 10, 0], hp: 20, range: 2, ret: 2, income: [2, 1, 1, 0] },
-    tower:     { cost: [0, 2, 4, 0], hp: 10, range: 2, ret: 2, auto: 3 },
-    fort:      { cost: [0, 0, 4, 1], hp: 14, range: 1, ret: 2 },
+    harbor:       { cost: [0, 10, 3, 0, 0], hp: 22, kind: 'harbor', range: 2, ret: 2, weapon: 'cannon', income: [3, 1, 0, 0, 0], sonar: 2, heals: 3 },
+    harvester:    { cost: [0, 3, 0, 0, 0], hp: 6, kind: 'works' },
+    rig:          { cost: [0, 5, 0, 0, 0], hp: 8, kind: 'works' },
+    factory:      { cost: [0, 7, 4, 0, 0], hp: 12, kind: 'works', uses: [0, 1, 1, 0, 0], makes: 3 },
+    concentrator: { cost: [0, 5, 4, 4, 0], hp: 12, kind: 'works', uses: [0, 0, 1, 1, 0], makes: 4 },
+    tower:        { cost: [0, 5, 0, 0, 0], hp: 10, kind: 'tower', range: 2, ret: 2, hit: 3, weapon: 'cannon' },
+    laser:        { cost: [0, 5, 2, 3, 2], hp: 14, kind: 'tower', range: 3, ret: 3, hit: 6, weapon: 'laser' },
+    locks:        { cost: [0, 4, 0, 1, 0], hp: 14, kind: 'tower', range: 1, ret: 2, weapon: 'cannon' },
   };
   A.STRUCT_TYPES = Object.keys(A.STRUCTS);
-  A.UPGRADE = { cost: [0, 0, 5, 0], hp: 9 };   // harvester -> deep harvester
+  A.KINDS = ['harbor', 'tower', 'works'];
+
+  // Factories and concentrators get better the longer they run: one more a turn
+  // after every RAMP turns, up to TOP. Being hit costs them a level.
+  A.RAMP = 3;
+  A.TOP = 3;
+  A.level = (s) => 1 + Math.min(A.TOP - 1, Math.floor((s.run || 0) / A.RAMP));
 
   A.SIZES = { small: 4, medium: 5, large: 6, huge: 7 };
-  A.TRADE = 3;                                    // give this many of one good for one of another
-  A.TRADABLE = [0, 1, 2];                         // uranium is not for sale
 
-  A.G = (st) => A.board(st.seed, st.R, st.players.length, st.v < 3);
+  let map = null, of = {};
+  A.G = function (st) {
+    const n = st.players.length;
+    if (st.seed !== of.seed || st.R !== of.R || n !== of.n) { map = A.board(st.seed, st.R, n); of = { seed: st.seed, R: st.R, n }; }
+    return map;
+  };
   A.isShip = (u) => u.e !== undefined;
   A.spec = (u) => (A.isShip(u) ? A.SHIPS : A.STRUCTS)[u.type];
-  A.maxHp = (u) => (u.deep ? A.UPGRADE.hp : A.spec(u).hp);
+  A.maxHp = (u) => A.spec(u).hp;
+  A.find = (st, id) => st.ships.find((s) => s.id === id) || st.structs.find((s) => s.id === id);
 
   A.newGame = function ({ seed, R, players }) {
     const st = {
-      v: 3, seed, R, cur: 0, round: 1, nextId: 1, winner: -1,
+      v: 4, seed, R, cur: 0, round: 1, nextId: 1, winner: -1,
       ships: [], structs: [],
       players: players.map((p, i) => ({
         name: p.name || '', kind: p.kind, level: p.level ?? 1, lang: p.lang || 'en',
         color: p.color ?? i, alive: true, kills: 0, lost: 0, hunger: 0,
-        // Third and fourth seats get a little extra to make up for moving later.
-        res: [5, 5 + (i > 1), 10 + (i > 1), 0],
+        res: [5, 10, 0, 0, 0],
       })),
     };
     const G = A.G(st);
     G.starts.forEach((tile, p) => {
-      st.structs.push({ id: st.nextId++, p, type: 'port', tile, hp: A.STRUCTS.port.hp });
+      st.structs.push(makeStruct(st, p, 'harbor', tile));
       st.ships.push(makeShip(st, p, 'skiff', G.tiles[tile].e.find((e) => G.edges[e].nav), true));
     });
     return st;
@@ -66,36 +89,76 @@
 
   function makeShip(st, p, type, e, ready) {
     const S = A.SHIPS[type];
-    return { id: st.nextId++, p, type, e, hp: S.hp, mp: ready ? S.move : 0, fired: !ready };
+    return { id: st.nextId++, p, type, e, hp: S.hp, mp: ready ? S.move : 0, shots: ready ? S.shots : 0, up: false };
+  }
+  function makeStruct(st, p, type, at) {
+    const T = A.STRUCTS[type], s = { id: st.nextId++, p, type, [type === 'locks' ? 'v' : 'tile']: at, hp: T.hp };
+    if (T.hit) Object.assign(s, { auto: true, fired: false });
+    if (T.uses) Object.assign(s, { on: true, run: 0 });
+    return s;
   }
 
   /* ---------- queries ---------- */
 
-  A.shipAt = (st, e) => st.ships.find((s) => s.e === e);
-  A.fortAt = (st, v) => st.structs.find((s) => s.v === v);
+  const under = (s) => !!A.SHIPS[s.type].under;
+  /** The ship on an edge: on the surface, or below it. */
+  A.shipAt = (st, e, below = false) => st.ships.find((s) => s.e === e && under(s) === below);
+  A.locksAt = (st, v) => st.structs.find((s) => s.v === v);
   A.buildingAt = (st, tile) => st.structs.find((s) => s.tile === tile);
   A.canPay = (st, p, cost) => cost.every((c, i) => st.players[p].res[i] >= c);
-  A.ports = (st, p) => st.structs.filter((s) => s.p === p && s.type === 'port');
+  A.harbors = (st, p) => st.structs.filter((s) => s.p === p && s.type === 'harbor');
 
-  /** What a harvester on this tile brings in each turn. */
-  A.harvest = function (G, tile, deep) {
-    return G.tiles[tile].res.map((n, r) => (r === 3 ? (deep ? n : 0) : n ? n + (deep ? 1 : 0) : 0));
+  /** What a building brings in at the start of each turn. */
+  A.yieldOf = function (G, s) {
+    const res = s.tile !== undefined ? G.tiles[s.tile].res : null;
+    if (s.type === 'harvester') return [res[0], res[1], 0, 0, 0];
+    if (s.type === 'rig') return [0, 0, res[2], 0, 0];
+    return A.STRUCTS[s.type].income;
   };
-  A.yieldOf = (G, s) => (s.type === 'harvester' ? A.harvest(G, s.tile, s.deep) : A.STRUCTS[s.type].income);
   A.income = function (st, p) {
-    const G = A.G(st), sum = [0, 0, 0, 0];
+    const G = A.G(st), sum = [0, 0, 0, 0, 0];
     for (const s of st.structs) if (s.p === p) A.yieldOf(G, s)?.forEach((n, r) => (sum[r] += n));
     return sum;
   };
   A.appetite = (st, p) => st.ships.reduce((n, s) => n + (s.p === p ? A.SHIPS[s.type].eats : 0), 0);
 
+  /** Factories, then concentrators, turn what is in store into something better. */
+  function runWorks(st, p, res) {
+    const list = [];
+    for (const type of ['factory', 'concentrator']) for (const s of st.structs) {
+      const T = A.STRUCTS[type];
+      if (s.p !== p || s.type !== type || !s.on || T.uses.some((n, r) => res[r] < n)) continue;
+      const n = A.level(s);
+      T.uses.forEach((u, r) => (res[r] -= u));
+      res[T.makes] += n;
+      list.push({ s, r: T.makes, n });
+    }
+    return list;
+  }
+
+  /** How the stores will have changed when your next turn starts, if you ended this one now. */
+  A.forecast = function (st, p) {
+    const was = st.players[p].res, res = was.slice(), inc = A.income(st, p);
+    runWorks(st, p, res);
+    return res.map((n, r) => n - was[r] + inc[r] - (r === 0 ? A.appetite(st, p) : 0));
+  };
+
+  /** Can player p see this unit? Only Mantas hide, until they fire or something
+   *  with sonar comes close. "moved" tries one of p's ships somewhere else. */
+  A.sees = function (st, p, u, moved) {
+    if (u.p === p || !A.isShip(u) || !under(u) || u.up) return true;
+    const G = A.G(st);
+    return st.ships.some((s) => s.p === p && A.SHIPS[s.type].sonar && A.shotDist(G, moved && moved.id === s.id ? moved : s, u) <= A.SHIPS[s.type].sonar)
+      || st.structs.some((s) => s.p === p && A.STRUCTS[s.type].sonar && A.shotDist(G, s, u) <= A.STRUCTS[s.type].sonar);
+  };
+
   /** Edges a ship can sail to. Map edge -> {d, prev, via, stop}. Friendly ships
-   *  can be passed but not landed on. Enemy ships block the way unless the ship
-   *  slips underneath; enemy forts close their corner to everybody. */
+   *  can be passed but not landed on. Enemy ships block the way, though not for
+   *  Mantas; enemy locks close their corner to everybody. */
   A.reach = function (st, ship, limit = ship.mp) {
-    const G = A.G(st), slips = A.SHIPS[ship.type].slips;
-    const ships = new Map(st.ships.map((s) => [s.e, s]));
-    const shut = new Set(st.structs.filter((s) => s.type === 'fort' && s.p !== ship.p).map((s) => s.v));
+    const G = A.G(st), low = under(ship);
+    const ships = new Map(st.ships.filter((s) => under(s) === low).map((s) => [s.e, s]));
+    const shut = new Set(st.structs.filter((s) => s.type === 'locks' && s.p !== ship.p).map((s) => s.v));
     const seen = new Map([[ship.e, { d: 0, prev: -1, via: -1, stop: false }]]);
     const queue = [ship.e];
     for (let h = 0; h < queue.length; h++) {
@@ -106,7 +169,7 @@
         for (const f of G.verts[v].e) {
           if (seen.has(f) || !G.edges[f].nav) continue;
           const other = ships.get(f);
-          if (other && other.p !== ship.p && !slips) continue;
+          if (other && other.p !== ship.p && !low) continue;
           seen.set(f, { d: d + 1, prev: e.i, via: v, stop: !other });
           queue.push(f);
         }
@@ -145,73 +208,98 @@
     return ok;
   };
 
-  /** 'ok', 'far' or 'blocked' for a ship type firing from edge e. */
-  A.aimAt = function (G, type, e, target) {
-    const S = A.SHIPS[type], d = A.shotDist(G, { e }, target);
-    if (d < S.min || d > S.range) return 'far';
-    return S.arcs || A.clear(G, { e }, target, S.weapon === 'torpedo') ? 'ok' : 'blocked';
+  /** Damage one shot does. Zero when this weapon cannot touch that target at all. */
+  A.damage = function (G, u, target) {
+    if (!A.isShip(u)) return A.isShip(target) ? A.STRUCTS[u.type].hit || 0 : 0;
+    const S = A.SHIPS[u.type];
+    if (A.isShip(target)) return S.dmg[target.type] || 0;
+    if (S.sea && target.type !== 'harbor' && target.tile !== undefined && G.tiles[target.tile].land) return 0;
+    return S.dmg[A.STRUCTS[target.type].kind] || 0;
   };
-  A.inRange = (G, type, e, target) => A.aimAt(G, type, e, target) === 'ok';
 
-  A.damage = (type, target) => A.SHIPS[type].dmg[A.isShip(target) ? target.type : 's'];
+  /** Is a friendly Sentinel or Leviathan close enough to guide missiles in? */
+  A.spotted = (st, u, target) => st.ships.some((s) => s.p === u.p && s.id !== u.id && A.SHIPS[s.type].spots && A.shotDist(A.G(st), s, target) <= A.SPOT);
 
-  /** Damage the target would deal back if it survives. */
-  A.returnFire = function (st, ship, target, from = ship.e) {
-    const G = A.G(st);
+  /** 'ok', 'far', 'blocked' or 'never', for a ship firing from edge e or a tower from where it stands. */
+  A.aimAt = function (st, u, target, e = u.e) {
+    const G = A.G(st), S = A.spec(u), from = A.isShip(u) ? { id: u.id, e } : u;
+    if (!A.damage(G, u, target)) return 'never';
+    if (!A.sees(st, u.p, target, from)) return 'never';
+    const d = A.shotDist(G, from, target);
+    if (d < (S.min || 1) || d > (S.far || S.range)) return 'far';
+    if (d > S.range && !A.spotted(st, u, target)) return 'far';
+    return S.arcs || A.clear(G, from, target, S.weapon === 'torpedo') ? 'ok' : 'blocked';
+  };
+
+  /** Damage the target would deal back if it survives. Nobody answers a Manta they cannot see. */
+  A.returnFire = function (st, u, target, e = u.e) {
+    const G = A.G(st), me = A.isShip(u) ? { ...u, e } : u;
+    if (!A.sees(st, target.p, me)) return 0;
     if (!A.isShip(target)) {
       const T = A.STRUCTS[target.type];
-      return T.ret && A.shotDist(G, { e: from }, target) <= T.range && A.clear(G, { e: from }, target) ? T.ret : 0;
+      return T.ret && A.shotDist(G, me, target) <= T.range && A.clear(G, me, target) ? T.ret : 0;
     }
-    if (!A.inRange(G, target.type, target.e, { e: from })) return 0;
-    return Math.ceil(A.SHIPS[target.type].dmg[ship.type] / 2);
+    if (!A.isShip(me) || A.aimAt(st, target, me) !== 'ok') return 0;
+    return Math.ceil(A.damage(G, target, me) / 2);
   };
 
-  A.preview = function (st, ship, target, from = ship.e) {
-    const deal = Math.min(A.damage(ship.type, target), target.hp);
+  A.preview = function (st, u, target, e = u.e) {
+    const deal = Math.min(A.damage(A.G(st), u, target), target.hp);
     const kill = deal >= target.hp;
-    return { deal, kill, take: kill ? 0 : A.returnFire(st, ship, target, from) };
+    return { deal, kill, take: kill ? 0 : A.returnFire(st, u, target, e) };
   };
 
-  A.targets = function (st, ship, from = ship.e, want = 'ok') {
-    if (ship.fired) return [];
-    const G = A.G(st);
-    return [...st.ships, ...st.structs].filter((t) => t.p !== ship.p && A.aimAt(G, ship.type, from, t) === want);
+  /** Everything a ship, or a tower under manual control, could fire at. */
+  A.targets = function (st, u, e = u.e, want = 'ok') {
+    if (A.isShip(u) ? !u.shots : u.auto !== false || u.fired) return [];
+    return [...st.ships, ...st.structs].filter((t) => t.p !== u.p && A.aimAt(st, u, t, e) === want);
   };
 
   /* ---------- where things can be built ---------- */
 
-  /** Does the ground suit this structure, ignoring who is nearby? i is a vertex for forts, else a tile. */
+  /** Does the ground suit this structure, ignoring who is nearby? i is a vertex for locks, else a tile. */
   A.fits = function (G, type, i) {
-    if (type === 'fort') return G.verts[i].nav && G.verts[i].t.length === 3;
+    if (type === 'locks') return G.verts[i].pass;
     const t = G.tiles[i];
-    if (type === 'harvester') return t.res.some(Boolean);
+    if (type === 'harvester') return !!(t.res[0] || t.res[1]);
+    if (type === 'rig') return !!t.res[2];
+    if (type === 'concentrator') return !!t.res[4];
     if (!t.land || t.mount) return false;
-    return type === 'tower' || t.e.some((e) => G.edges[e].nav);
+    return type !== 'harbor' || t.e.some((e) => G.edges[e].nav);
   };
 
-  /** Tiles next to your ports, and tiles or corners your ships touch. */
-  A.supply = function (st, p) {
-    const G = A.G(st), tiles = new Set(), verts = new Set();
-    for (const s of A.ports(st, p)) {
+  /** Does one of the owner's Skiffs lie beside this structure? */
+  A.tended = (st, s) => st.ships.some((k) => k.p === s.p && k.type === 'skiff' && A.touches(A.G(st), k, s));
+  A.touches = (G, ship, s) => (s.v !== undefined ? corners(G, ship).includes(s.v) : G.edges[ship.e].t.includes(s.tile));
+
+  /** Places that can be built on: beside a harbor, or beside a Skiff. A Skiff can
+   *  also turn one of your own buildings into another. */
+  A.sites = function (st, p, type) {
+    const G = A.G(st), tiles = new Set(), verts = new Set(), out = [];
+    for (const s of A.harbors(st, p)) {
       G.tiles[s.tile].n.forEach((n) => n >= 0 && tiles.add(n));
       G.tiles[s.tile].v.forEach((v) => verts.add(v));
     }
-    for (const s of st.ships) if (s.p === p) {
+    for (const s of st.ships) if (s.p === p && s.type === 'skiff') {
       G.edges[s.e].t.forEach((t) => tiles.add(t));
-      verts.add(G.edges[s.e].a); verts.add(G.edges[s.e].b);
+      corners(G, s).forEach((v) => verts.add(v));
     }
-    return { tiles, verts };
+    if (type === 'locks') return [...verts].filter((v) => A.fits(G, type, v) && !A.locksAt(st, v));
+    for (const t of tiles) {
+      if (!A.fits(G, type, t)) continue;
+      const old = A.buildingAt(st, t);
+      if (!old || (old.p === p && old.type !== type && old.type !== 'harbor' && A.tended(st, old))) out.push(t);
+    }
+    return out;
   };
-  A.sites = function (st, p, type) {
-    const G = A.G(st), S = A.supply(st, p);
-    return type === 'fort'
-      ? [...S.verts].filter((v) => A.fits(G, type, v) && !A.fortAt(st, v))
-      : [...S.tiles].filter((t) => A.fits(G, type, t) && !A.buildingAt(st, t));
-  };
-  A.berths = function (st, p) {
-    const G = A.G(st), out = new Set();
-    for (const s of A.ports(st, p))
-      for (const e of G.tiles[s.tile].e) if (G.edges[e].nav && !A.shipAt(st, e)) out.add(e);
+  /** Can this be taken apart? Harbors never can. */
+  A.canScrap = (st, s) => s.type !== 'harbor' && A.tended(st, s);
+  A.salvage = (u) => A.spec(u).cost.map((c) => Math.floor(c / 2));
+
+  A.berths = function (st, p, type) {
+    const G = A.G(st), out = new Set(), low = !!(type && A.SHIPS[type].under);
+    for (const s of A.harbors(st, p))
+      for (const e of G.tiles[s.tile].e) if (G.edges[e].nav && !A.shipAt(st, e, low)) out.add(e);
     return [...out];
   };
 
@@ -222,18 +310,19 @@
   /** by = -1 when nobody gets the credit. */
   function hit(st, target, dmg, by, ev) {
     target.hp -= dmg;
+    if (target.run) target.run = Math.max(0, target.run - A.RAMP);
     if (target.hp > 0) return;
     const isShip = A.isShip(target), list = isShip ? st.ships : st.structs;
     list.splice(list.indexOf(target), 1);
-    const loot = by < 0 ? [] : A.spec(target).cost.map((c) => Math.floor(c / 2));
+    const loot = by < 0 ? [] : A.salvage(target);
     loot.forEach((n, i) => (st.players[by].res[i] += n));
     if (by >= 0) st.players[by].kills++;
     st.players[target.p].lost++;
     ev.push({ t: 'destroy', id: target.id, kind: target.type, isShip, p: target.p, by, loot });
-    if (target.type !== 'port') return;
-    const left = A.ports(st, target.p).length;
-    if (left) { ev.push({ t: 'portLost', p: target.p, left }); return; }
-    // The last port is gone: that player's whole side goes down with it.
+    if (target.type !== 'harbor') return;
+    const left = A.harbors(st, target.p).length;
+    if (left) { ev.push({ t: 'harborLost', p: target.p, left }); return; }
+    // The last harbor is gone: that player's whole side goes down with it.
     st.players[target.p].alive = false;
     const gone = [...st.ships, ...st.structs].filter((u) => u.p === target.p).map((u) => u.id);
     st.ships = st.ships.filter((s) => s.p !== target.p);
@@ -244,6 +333,7 @@
   }
 
   const need = (ok, why) => { if (!ok) throw new Error('illegal: ' + why); };
+  const mineOf = (st, id) => st.structs.find((s) => s.id === id && s.p === st.cur);
 
   const ACTIONS = {
     move(st, a, ev) {
@@ -257,20 +347,19 @@
       s.mp -= to.d;
       ev.push({ t: 'move', id: s.id, path });
     },
+    /** "ship" may also be a tower under manual control. */
     attack(st, a, ev) {
-      const s = st.ships.find((s) => s.id === a.ship);
-      need(s && s.p === st.cur && !s.fired, 'cannot fire');
+      const s = A.find(st, a.ship);
+      need(s && s.p === st.cur, 'not yours');
       const target = A.targets(st, s).find((t) => t.id === a.target);
       need(target, 'no shot');
-      const pre = A.preview(st, s, target);
-      s.fired = true;
-      s.mp = 0;
-      ev.push({ t: 'shot', from: s.id, to: target.id, weapon: A.SHIPS[s.type].weapon, dmg: pre.deal, hp: target.hp - pre.deal });
+      const pre = A.preview(st, s, target), ship = A.isShip(s);
+      if (ship) { s.shots--; s.mp = 0; if (under(s)) s.up = true; } else s.fired = true;
+      ev.push({ t: 'shot', from: s.id, to: target.id, weapon: A.spec(s).weapon, dmg: pre.deal, hp: target.hp - pre.deal });
       hit(st, target, pre.deal, s.p, ev);
       if (pre.take && st.winner < 0) {
-        const weapon = A.isShip(target) ? A.SHIPS[target.type].weapon : 'cannon';
         const dmg = Math.min(pre.take, s.hp);
-        ev.push({ t: 'shot', from: target.id, to: s.id, weapon, dmg, hp: s.hp - dmg });
+        ev.push({ t: 'shot', from: target.id, to: s.id, weapon: A.spec(target).weapon, dmg, hp: s.hp - dmg });
         hit(st, s, dmg, target.p, ev);
       }
     },
@@ -279,49 +368,50 @@
       need(T && A.canPay(st, st.cur, T.cost), 'cannot pay');
       need(A.sites(st, st.cur, a.type).includes(a.at), 'bad site');
       pay(st, T.cost);
-      const s = { id: st.nextId++, p: st.cur, type: a.type, [a.type === 'fort' ? 'v' : 'tile']: a.at, hp: T.hp };
+      const old = a.type !== 'locks' && A.buildingAt(st, a.at);
+      if (old) takeApart(st, old, ev);
+      const s = makeStruct(st, st.cur, a.type, a.at);
       st.structs.push(s);
       ev.push({ t: 'build', id: s.id, type: a.type });
     },
-    upgrade(st, a, ev) {
-      const s = st.structs.find((s) => s.id === a.id);
-      need(s && s.p === st.cur && s.type === 'harvester' && !s.deep, 'cannot upgrade');
-      need(A.canPay(st, st.cur, A.UPGRADE.cost), 'cannot pay');
-      pay(st, A.UPGRADE.cost);
-      s.deep = true;
-      s.hp += A.UPGRADE.hp - A.STRUCTS.harvester.hp;
-      ev.push({ t: 'upgrade', id: s.id, hp: s.hp });
+    /** Take one of your own buildings apart. */
+    scrap(st, a, ev) {
+      const s = mineOf(st, a.id);
+      need(s && A.canScrap(st, s), 'cannot take apart');
+      takeApart(st, s, ev);
+    },
+    /** Towers: automatic or manual. Factories and concentrators: on or off. */
+    mode(st, a, ev) {
+      const s = mineOf(st, a.id);
+      need(s && (s.auto !== undefined || s.on !== undefined), 'has no modes');
+      if (s.auto !== undefined) s.auto = !s.auto; else s.on = !s.on;
+      ev.push({ t: 'mode', id: s.id });
     },
     launch(st, a, ev) {
       const S = A.SHIPS[a.type];
       need(S && A.canPay(st, st.cur, S.cost), 'cannot pay');
-      need(A.berths(st, st.cur).includes(a.e), 'bad berth');
+      need(A.berths(st, st.cur, a.type).includes(a.e), 'bad berth');
       pay(st, S.cost);
       const s = makeShip(st, st.cur, a.type, a.e, false);
       st.ships.push(s);
       ev.push({ t: 'launch', id: s.id, type: a.type });
     },
-    trade(st, a, ev) {
-      const R = st.players[st.cur].res;
-      need(a.give !== a.get && A.TRADABLE.includes(a.give) && A.TRADABLE.includes(a.get) && R[a.give] >= A.TRADE, 'bad trade');
-      R[a.give] -= A.TRADE;
-      R[a.get]++;
-      ev.push({ t: 'trade', give: a.give, get: a.get });
-    },
     end(st, a, ev) {
       const G = A.G(st), me = st.cur;
-      // Towers fire at whoever is closest.
-      for (const w of st.structs.filter((s) => s.p === me && A.STRUCTS[s.type].auto)) {
+      // Automatic towers fire at whoever is closest.
+      for (const w of st.structs.filter((s) => s.p === me && s.auto)) {
         const T = A.STRUCTS[w.type];
-        const foes = st.ships.filter((s) => s.p !== me)
+        const foes = st.ships.filter((s) => s.p !== me && !w.fired && A.aimAt(st, w, s) === 'ok')
           .map((s) => ({ s, d: A.shotDist(G, w, s) }))
-          .filter((f) => f.d <= T.range && A.clear(G, w, f.s))
           .sort((x, y) => x.d - y.d || x.s.hp - y.s.hp);
         if (!foes.length) continue;
-        const s = foes[0].s, dmg = Math.min(T.auto, s.hp);
-        ev.push({ t: 'shot', from: w.id, to: s.id, weapon: 'cannon', dmg, hp: s.hp - dmg });
+        const s = foes[0].s, dmg = Math.min(T.hit, s.hp);
+        ev.push({ t: 'shot', from: w.id, to: s.id, weapon: T.weapon, dmg, hp: s.hp - dmg });
         hit(st, s, dmg, me, ev);
       }
+      const made = runWorks(st, me, st.players[me].res);
+      for (const m of made) m.s.run = Math.min(A.RAMP * (A.TOP - 1), m.s.run + 1);
+      if (made.length) ev.push({ t: 'works', p: me, list: made.map(({ s, r, n }) => ({ id: s.id, r, n })) });
       do {
         st.cur = (st.cur + 1) % st.players.length;
         if (st.cur === 0) st.round++;
@@ -329,6 +419,13 @@
       startTurn(st, ev);
     },
   };
+
+  function takeApart(st, s, ev) {
+    const back = A.salvage(s);
+    st.structs.splice(st.structs.indexOf(s), 1);
+    back.forEach((n, i) => (st.players[s.p].res[i] += n));
+    ev.push({ t: 'scrapped', id: s.id, back });
+  }
 
   function startTurn(st, ev) {
     const G = A.G(st), p = st.cur, P = st.players[p];
@@ -347,16 +444,22 @@
       for (const s of mine) hit(st, s, P.hunger, -1, ev);
     }
     const healed = [];
-    for (const s of st.structs)
-      if (s.p === p && s.hp < A.maxHp(s)) { s.hp++; healed.push({ id: s.id, n: 1, hp: s.hp }); }
-    const docks = new Set(A.ports(st, p).flatMap((w) => G.tiles[w.tile].e));
+    for (const s of st.structs) {
+      if (s.p !== p) continue;
+      if (s.fired) s.fired = false;
+      if (s.hp < A.maxHp(s)) { s.hp++; healed.push({ id: s.id, n: 1, hp: s.hp }); }
+    }
+    const docks = new Set(A.harbors(st, p).flatMap((w) => G.tiles[w.tile].e)), helpers = st.ships.filter((s) => s.p === p && A.SHIPS[s.type].heals);
     for (const s of st.ships) {
       if (s.p !== p) continue;
       const S = A.SHIPS[s.type];
       s.mp = S.move;
-      s.fired = false;
-      const n = Math.min(2, S.hp - s.hp);
-      if (fed && n > 0 && docks.has(s.e)) { s.hp += n; healed.push({ id: s.id, n, hp: s.hp }); }
+      s.shots = S.shots;
+      s.up = false;
+      // The best help at hand, not the sum of it.
+      const help = Math.max(docks.has(s.e) ? A.STRUCTS.harbor.heals : 0, ...helpers.map((h) => (h !== s && A.shotDist(G, h, s) <= A.SHIPS[h.type].reach ? A.SHIPS[h.type].heals : 0)), 0);
+      const n = Math.min(help, S.hp - s.hp);
+      if (fed && n > 0) { s.hp += n; healed.push({ id: s.id, n, hp: s.hp }); }
     }
     if (healed.length) ev.push({ t: 'repair', list: healed });
   }
@@ -364,6 +467,7 @@
   A.apply = function (st, action) {
     if (st.winner >= 0) throw new Error('illegal: game over');
     const ev = [];
+    need(ACTIONS[action.t], 'no such action');
     ACTIONS[action.t](st, action, ev);
     return ev;
   };

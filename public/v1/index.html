@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>archipeligo</title>
+<meta name="robots" content="noindex">
+<meta name="description" content="A turn-based naval strategy game among the ruins of a drowned world. Play on one device, or pass turns by link.">
+<meta property="og:site_name" content="archipeligo">
+<meta property="og:title" content="archipeligo">
+<meta property="og:description" content="A turn-based naval strategy game among the ruins of a drowned world.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://archipeligo-game.com/">
+<meta property="og:image" content="https://archipeligo-game.com/icons/card.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<link rel="icon" href="../icons/icon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="archipeligo">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e2429">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="map" aria-label="archipeligo"></canvas>
+
+<div id="hud" hidden>
+  <header id="top">
+    <div id="chips"></div>
+    <div id="tools">
+      <button id="lang" class="btn small icon globe" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5c-5.6 5.5-5.6 13.5 0 19M12 2.5c5.6 5.5 5.6 13.5 0 19"/></svg></button>
+      <button id="menuBtn" class="btn small icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg></button>
+    </div>
+    <div id="stock"></div>
+  </header>
+  <footer id="dock">
+    <div id="panel" aria-live="polite"></div>
+    <nav id="bar">
+      <button id="bBuild" class="btn tool"><img alt=""><span data-t="build"></span></button>
+      <button id="bShips" class="btn tool"><img alt=""><span data-t="ships"></span></button>
+      <button id="bTrade" class="btn tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h14M14 3.5 18.5 8 14 12.5M20 16H6M10 11.5 5.5 16 10 20.5"/></svg><span data-t="trade"></span></button>
+      <button id="bNext" class="btn tool"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><path d="M12 1.5v5M12 17.5v5M1.5 12h5M17.5 12h5"/></svg><span data-t="next"></span></button>
+      <button id="bUndo" class="btn tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 4 9l5 5M4.5 9H14a5.5 5.5 0 0 1 0 11H9"/></svg><span data-t="undo"></span></button>
+      <button id="bEnd" class="btn tool end"><span data-t="end"></span></button>
+    </nav>
+  </footer>
+</div>
+
+<main id="setup"></main>
+<button id="langTitle" class="btn small icon globe" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5c-5.6 5.5-5.6 13.5 0 19M12 2.5c5.6 5.5 5.6 13.5 0 19"/></svg></button>
+<div id="toasts" role="status"></div>
+<div id="veil" hidden><div id="card" role="dialog" aria-modal="true" tabindex="-1"></div></div>
+<div id="langPop" hidden><div id="langMenu" role="menu"></div></div>
+
+<script src="js/board.js"></script>
+<script src="js/rules.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/link.js"></script>
+<script src="js/i18n.js"></script>
+<script src="js/art.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/render.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

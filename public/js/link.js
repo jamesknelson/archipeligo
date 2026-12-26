@@ -5,7 +5,7 @@
  * map is not included: it is rebuilt from its seed. Numbers are packed bit by
  * bit, six bits to a character.
  *
- *   a + check (3) + packed bits + z
+ *   b + check (3) + packed bits + z
  *
  * The first letter is the format: change it whenever the layout below changes.
  * The z is there because some apps drop a "-" or "_" from the end of a link.
@@ -13,9 +13,9 @@
 (function () {
   const A = globalThis.Archi;
   const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-  const FORMAT = 'a', LAST = 'z';
-  const TYPES = ['move', 'attack', 'build', 'upgrade', 'launch', 'trade', 'end'];
-  const RES = [0, 1, 2, 3];
+  const FORMAT = 'b', LAST = 'z';   // 'a' was the first edition, now in v1/
+  const TYPES = ['move', 'attack', 'build', 'scrap', 'mode', 'launch', 'end'];
+  const RES = [0, 1, 2, 3, 4];
 
   /** Why a link cannot be opened: 'broken' (cut short or mistyped) or 'version'. */
   const fail = (why) => { throw Object.assign(new Error('link: ' + why), { why }); };
@@ -95,15 +95,16 @@
     for (const s of st.ships) {
       w.num(s.id - id); id = s.id;
       w.put(s.p, seat); w.put(A.SHIP_TYPES.indexOf(s.type), 3); w.put(s.e, bitsFor(G.edges.length));
-      w.put(s.hp, 6); w.put(s.mp, 3); w.put(s.fired, 1);
+      w.put(s.hp, 6); w.put(s.mp, 3); w.put(s.shots, 2); w.put(s.up, 1);
     }
     id = 0;
     w.num(st.structs.length);
     for (const s of st.structs) {
       w.num(s.id - id); id = s.id;
-      w.put(s.p, seat); w.put(A.STRUCT_TYPES.indexOf(s.type), 2); w.put(s.hp, 6);
-      if (s.type === 'fort') w.put(s.v, bitsFor(G.verts.length)); else w.put(s.tile, bitsFor(G.tiles.length));
-      if (s.type === 'harvester') w.put(!!s.deep, 1);
+      w.put(s.p, seat); w.put(A.STRUCT_TYPES.indexOf(s.type), 3); w.put(s.hp, 6);
+      if (s.type === 'locks') w.put(s.v, bitsFor(G.verts.length)); else w.put(s.tile, bitsFor(G.tiles.length));
+      if (s.auto !== undefined) { w.put(s.auto, 1); w.put(s.fired, 1); }
+      if (s.on !== undefined) { w.put(s.on, 1); w.put(s.run, 3); }
     }
   }
 
@@ -112,7 +113,7 @@
     ok(n <= 4);
     const G = A.board(seed, R, n);
     if (mapPrint(G) !== print) fail('version');
-    const st = { v: 3, seed, R, round: r.num(), cur: r.idx(n), nextId: r.num(), winner: -1, players: [], ships: [], structs: [] };
+    const st = { v: 4, seed, R, round: r.num(), cur: r.idx(n), nextId: r.num(), winner: -1, players: [], ships: [], structs: [] };
     for (let i = 0; i < n; i++) {
       const p = { kind: r.put(1) ? 'human' : 'ai', level: r.idx(3), lang: r.put(1) ? 'ja' : 'en', color: r.put(2), alive: !!r.put(1) };
       p.kills = r.num(); p.lost = r.num(); p.hunger = r.num();
@@ -122,20 +123,21 @@
     }
     let id = 0;
     for (let k = r.num(); k > 0; k--) {
-      const s = { id: (id += r.num()), p: r.idx(n), type: A.SHIP_TYPES[r.idx(A.SHIP_TYPES.length)], e: r.idx(G.edges.length), hp: r.put(6), mp: r.put(3), fired: !!r.put(1) };
+      const s = { id: (id += r.num()), p: r.idx(n), type: A.SHIP_TYPES[r.idx(A.SHIP_TYPES.length)], e: r.idx(G.edges.length), hp: r.put(6), mp: r.put(3), shots: r.put(2), up: !!r.put(1) };
       ok(s.hp > 0 && G.edges[s.e].nav);
       st.ships.push(s);
     }
     id = 0;
     for (let k = r.num(); k > 0; k--) {
       const s = { id: (id += r.num()), p: r.idx(n), type: A.STRUCT_TYPES[r.idx(A.STRUCT_TYPES.length)], hp: r.put(6) };
-      if (s.type === 'fort') s.v = r.idx(G.verts.length); else s.tile = r.idx(G.tiles.length);
-      if (s.type === 'harvester' && r.put(1)) s.deep = true;
+      if (s.type === 'locks') s.v = r.idx(G.verts.length); else s.tile = r.idx(G.tiles.length);
+      if (A.STRUCTS[s.type].hit) { s.auto = !!r.put(1); s.fired = !!r.put(1); }
+      if (A.STRUCTS[s.type].uses) { s.on = !!r.put(1); s.run = r.put(3); }
       ok(s.hp > 0);
       st.structs.push(s);
     }
-    // Whoever is in the game has a port, and whose turn it is is in the game.
-    ok(st.players[st.cur].alive && st.players.every((p, i) => p.alive === A.ports(st, i).length > 0));
+    // Whoever is in the game has a harbor, and whose turn it is is in the game.
+    ok(st.players[st.cur].alive && st.players.every((p, i) => p.alive === A.harbors(st, i).length > 0));
     return st;
   }
 
@@ -145,19 +147,17 @@
     w.put(TYPES.indexOf(a.t), 3);
     if (a.t === 'move') { w.put(a.ship, ids); w.put(a.to, bitsFor(G.edges.length)); }
     if (a.t === 'attack') { w.put(a.ship, ids); w.put(a.target, ids); }
-    if (a.t === 'build') { w.put(A.STRUCT_TYPES.indexOf(a.type), 2); w.put(a.at, bitsFor((a.type === 'fort' ? G.verts : G.tiles).length)); }
-    if (a.t === 'upgrade') w.put(a.id, ids);
+    if (a.t === 'build') { w.put(A.STRUCT_TYPES.indexOf(a.type), 3); w.put(a.at, bitsFor((a.type === 'locks' ? G.verts : G.tiles).length)); }
+    if (a.t === 'scrap' || a.t === 'mode') w.put(a.id, ids);
     if (a.t === 'launch') { w.put(A.SHIP_TYPES.indexOf(a.type), 3); w.put(a.e, bitsFor(G.edges.length)); }
-    if (a.t === 'trade') { w.put(a.give, 2); w.put(a.get, 2); }
   }
   function getAction(r, G, ids) {
     const t = TYPES[r.idx(TYPES.length)];
     if (t === 'move') return { t, ship: r.put(ids), to: r.idx(G.edges.length) };
     if (t === 'attack') return { t, ship: r.put(ids), target: r.put(ids) };
-    if (t === 'build') { const type = A.STRUCT_TYPES[r.idx(A.STRUCT_TYPES.length)]; return { t, type, at: r.idx((type === 'fort' ? G.verts : G.tiles).length) }; }
-    if (t === 'upgrade') return { t, id: r.put(ids) };
+    if (t === 'build') { const type = A.STRUCT_TYPES[r.idx(A.STRUCT_TYPES.length)]; return { t, type, at: r.idx((type === 'locks' ? G.verts : G.tiles).length) }; }
+    if (t === 'scrap' || t === 'mode') return { t, id: r.put(ids) };
     if (t === 'launch') return { t, type: A.SHIP_TYPES[r.idx(A.SHIP_TYPES.length)], e: r.idx(G.edges.length) };
-    if (t === 'trade') return { t, give: r.put(2), get: r.put(2) };
     return { t };
   }
 
@@ -205,7 +205,7 @@
      *  differently. Moves that are no longer allowed are left out, so a game
      *  survives a change to the rules. */
     unpack(code) {
-      if (code[0] !== FORMAT) fail(/^[b-y][\w-]{40,}z$/.test(code) ? 'version' : 'broken');
+      if (code[0] !== FORMAT) fail(/^[ac-y][\w-]{40,}z$/.test(code) ? 'version' : 'broken');
       ok(/^[\w-]{8,}$/.test(code) && code.at(-1) === LAST);
       const body = code.slice(4, -1);
       ok(short(body, 18) === [...code.slice(1, 4)].reduce((n, c) => n * 64 + ABC.indexOf(c), 0));

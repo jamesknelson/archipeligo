@@ -23,21 +23,28 @@
   const R = (A.render = {
     cam, pad, sprites, speed: 1,
     // What the interface wants highlighted.
-    ui: { selected: 0, ready: new Set(), moves: [], berths: [], tiles: [], verts: [], targets: [], blocked: [], aim: 0, hover: null, color: 0 },
+    ui: { selected: 0, ready: new Set(), moves: [], berths: [], tiles: [], verts: [], targets: [], blocked: [], aim: 0, hover: null, color: 0, viewer: 0 },
   });
   const now = () => performance.now() / 1000;
   const wait = (s) => new Promise((ok) => setTimeout(ok, (s * 1000) / R.speed));
   const V = (v) => ({ x: G.verts[v].x * U, y: G.verts[v].y * U });
   const E = (e) => ({ x: G.edges[e].x * U, y: G.edges[e].y * U });
   const C = (t) => ({ x: G.tiles[t].x * U, y: G.tiles[t].y * U });
-  /** Where a ship floats on its edge: the middle, or nudged clear of a fort at one end. */
+  /** Where a ship floats on its edge: the middle, or nudged clear of locks at one end. */
   function berth(e) {
-    const m = E(e), a = !!A.fortAt(st, G.edges[e].a), b = !!A.fortAt(st, G.edges[e].b);
+    const m = E(e), a = !!A.locksAt(st, G.edges[e].a), b = !!A.locksAt(st, G.edges[e].b);
     if (a === b) return m;
     const from = V(a ? G.edges[e].a : G.edges[e].b);
     return { x: m.x + (m.x - from.x) * 0.26, y: m.y + (m.y - from.y) * 0.26 };
   }
-  const home = (u) => (A.isShip(u) ? berth(u.e) : u.v !== undefined ? V(u.v) : C(u.tile));
+  /** A Manta lies to one side of whatever floats above it. */
+  function mooring(e, low) {
+    const m = berth(e);
+    if (!low || !A.shipAt(st, e)) return m;
+    const a = G.edges[e].ang + Math.PI / 2;
+    return { x: m.x + Math.cos(a) * 19, y: m.y + Math.sin(a) * 19 };
+  }
+  const home = (u) => (A.isShip(u) ? mooring(u.e, A.SHIPS[u.type].under) : u.v !== undefined ? V(u.v) : C(u.tile));
 
   /* ---------- islands ---------- */
 
@@ -113,10 +120,9 @@
   };
   function ground(t) {
     if (t.mount) return '#4a4d50';
-    if (t.res[2] && t.res[1]) return '#64493a';
-    if (t.res[2]) return '#80503a';
-    if (t.res[1]) return '#56503f';
-    return '#6f6a57';
+    if (t.res[1]) return '#67594b';
+    if (t.res[2]) return '#50493d';
+    return '#7a6a50';
   }
 
   function paintBase() {
@@ -163,7 +169,7 @@
     c.restore();
     c.lineWidth = 3; c.strokeStyle = A.INK; c.stroke(coast);
     for (const t of G.tiles) if (t.land) { c.save(); c.translate(t.x * U, t.y * U); c.scale(0.92, 0.92); A.scenery(c, t, rnd);
-      for (const u of A.units(t)) if (u.r !== 3) { c.save(); c.translate(u.x, u.y); A.drawUnit(c, u.r, 0, false); c.restore(); }
+      A.units(t).forEach((u, i) => { c.save(); c.translate(u.x, u.y); A.drawUnit(c, u.r, 0, false, t.i + i); c.restore(); });
       c.restore(); }
   }
 
@@ -171,10 +177,27 @@
 
   function addSprite(u) {
     const ship = A.isShip(u), at = home(u);
-    const s = { id: u.id, ship, type: u.type, p: u.p, x: at.x, y: at.y, ang: ship ? G.edges[u.e].ang : 0, hp: u.hp, max: A.maxHp(u), deep: !!u.deep, born: -9, flash: -9, seed: (u.id * 1.7) % 6 };
+    const s = { id: u.id, ship, type: u.type, p: u.p, x: at.x, y: at.y, ang: ship ? G.edges[u.e].ang : 0, hp: u.hp, max: A.maxHp(u), low: ship && !!A.SHIPS[u.type].under, seen: true, face: u.type === 'harbor' ? outlook(u.tile) : 0, born: -9, flash: -9, seed: (u.id * 1.7) % 6 };
     sprites.set(u.id, s);
+    trim(s, u);
     return s;
   }
+  /** The angle from a harbor to the best stretch of open water beside it. */
+  function outlook(tile) {
+    const t = G.tiles[tile], open = t.e.map((e) => G.edges[e]).filter((e) => e.nav);
+    const wide = open.filter((e) => e.t.some((n) => !G.tiles[n].land)), e = (wide.length ? wide : open).reduce((a, b) => (b.y > a.y + 0.01 ? b : a));
+    return Math.atan2(e.y - t.y, e.x - t.x);
+  }
+  /** Copy across what only changes the look. */
+  function trim(s, u) {
+    s.off = u.on === false; s.lvl = u.on !== undefined ? A.level(u) : 0; s.hand = u.auto === false; s.up = !!u.up;
+  }
+  /** Decide which Mantas the person at the screen can see. */
+  function look() {
+    for (const s of sprites.values()) if (s.low) { const u = st.ships.find((q) => q.id === s.id); if (u) { s.up = !!u.up; s.seen = A.sees(st, R.ui.viewer, u); } }
+  }
+  /** Ids of everything on show. */
+  R.shown = () => { look(); return [...sprites.values()].filter((s) => s.seen).map((s) => s.id); };
   R.sync = function (state = st) {
     st = state;
     const live = new Set();
@@ -183,13 +206,14 @@
       const s = sprites.get(u.id);
       if (!s) { addSprite(u); continue; }
       const at = home(u);
-      s.x = at.x; s.y = at.y; s.hp = u.hp; s.max = A.maxHp(u); s.deep = !!u.deep; s.anim = null;
+      s.x = at.x; s.y = at.y; s.hp = u.hp; s.max = A.maxHp(u); trim(s, u); s.anim = null;
       if (s.ship) {
         const a = G.edges[u.e].ang;
         s.ang = Math.cos(s.ang - a) >= 0 ? a : a + Math.PI;
       }
     }
     for (const id of [...sprites.keys()]) if (!live.has(id)) sprites.delete(id);
+    look();
   };
   R.load = function (state) {
     st = state; G = A.G(st);
@@ -200,7 +224,7 @@
 
   /* ---------- animation ---------- */
 
-  const spritePos = (id) => { const s = sprites.get(id); return s ? { x: s.x, y: s.y - (s.ship ? 0 : 7) } : null; };
+  const spritePos = (id) => { const s = sprites.get(id); return s && s.seen ? { x: s.x, y: s.y - (s.ship ? 0 : 7) } : null; };
   const addFx = (kind, dur, data) => fx.push({ kind, t0: now(), dur: dur / Math.min(R.speed, 1.6), ...data });
   R.float = (x, y, text, color = '#fff') => addFx('text', 1.1, { x, y, text, color });
 
@@ -234,7 +258,12 @@
     if (ev.t === 'move') {
       const s = sprites.get(ev.id);
       if (!s) return;
-      const end = berth(ev.path[ev.path.length - 1].e);
+      const end = mooring(ev.path[ev.path.length - 1].e, s.low), was = s.seen;
+      look();
+      // Nothing to show of a Manta that slips from one hiding place to another.
+      if (!was && !s.seen) { s.x = end.x; s.y = end.y; return; }
+      const after = s.seen;
+      s.seen = true;
       if (R.show(end.x, end.y)) await wait(0.35);
       const pts = ev.path.map((p) => ({ mid: E(p.e), via: p.via >= 0 ? V(p.via) : null }));
       pts[0].mid = { x: s.x, y: s.y };
@@ -243,17 +272,19 @@
       s.anim = { pts, t0: now(), dur };
       sfx('move');
       await wait(dur * R.speed);
-      s.anim = null; s.x = end.x; s.y = end.y;
+      s.anim = null; s.x = end.x; s.y = end.y; s.seen = after;
     } else if (ev.t === 'shot') {
+      look();
       const a = spritePos(ev.from), b = spritePos(ev.to), target = sprites.get(ev.to), from = sprites.get(ev.from);
       if (!a || !b) return;
       if (R.show(b.x, b.y)) await wait(0.35);
       if (from && from.type === 'tower') a.y -= 18;
-      const dur = { scrap: 0.24, cannon: 0.32, torpedo: 0.5, reactor: 0.45, mortar: 0.65, rail: 0.34 }[ev.weapon];
+      if (from && from.type === 'laser') a.y -= 30;
+      const dur = { scrapgun: 0.24, cannon: 0.32, torpedo: 0.5, laser: 0.6, missile: 0.8, depth: 0.5, arc: 0.4 }[ev.weapon];
       addFx('shot', dur * Math.min(R.speed, 1.6) / R.speed, { a, b, weapon: ev.weapon });
       sfx(ev.weapon);
       await wait(dur);
-      if (target) { target.hp = ev.hp; target.flash = now(); }
+      if (target) { target.hp = ev.hp; target.flash = now(); const u = A.find(st, ev.to); if (u) trim(target, u); }
       boom(b.x, b.y, false);
       sfx('hit');
       R.float(b.x, b.y - 24, '−' + ev.dmg, '#ffb59c');
@@ -274,29 +305,43 @@
       const u = [...st.ships, ...st.structs].find((u) => u.id === ev.id);
       if (!u) return;
       const s = addSprite(u);
+      look();
+      if (!s.seen) return;
       if (R.show(s.x, s.y)) await wait(0.35);
       s.born = now();
       addFx('ring', 0.6, { x: s.x, y: s.y, r: 44 });
       sfx(ev.t);
       await wait(0.38);
-    } else if (ev.t === 'upgrade') {
+    } else if (ev.t === 'mode') {
       const s = sprites.get(ev.id);
-      if (!s) return;
-      s.deep = true; s.max = A.UPGRADE.hp; s.hp = ev.hp; s.born = now();
-      addFx('ring', 0.7, { x: s.x, y: s.y, r: 52 });
+      if (s) trim(s, A.find(st, ev.id));
+    } else if (ev.t === 'scrapped') {
+      const p = spritePos(ev.id);
+      sprites.delete(ev.id);
+      if (!p) return;
+      boom(p.x, p.y, false);
+      addFx('loot', 1.4, { x: p.x, y: p.y - 10, list: ev.back.map((n, r) => ({ n, r })).filter((l) => l.n) });
       sfx('build');
-      await wait(0.4);
+      await wait(0.35);
+    } else if (ev.t === 'works') {
+      for (const w of ev.list) {
+        const p = spritePos(w.id), s = sprites.get(w.id), u = A.find(st, w.id);
+        if (s && u) trim(s, u);
+        if (p) addFx('loot', 1.6, { x: p.x, y: p.y - 26, list: [{ n: w.n, r: w.r }] });
+      }
+      sfx('works');
+      await wait(0.45);
     } else if (ev.t === 'hunger') {
       for (const h of ev.list) {
         const s = sprites.get(h.id);
-        if (s) { s.hp = h.hp; s.flash = now(); R.float(s.x, s.y - 24, '−' + ev.n, '#f2a33a'); }
+        if (s) { s.hp = h.hp; s.flash = now(); if (s.seen) R.float(s.x, s.y - 24, '−' + ev.n, '#f2a33a'); }
       }
       sfx('hunger');
       await wait(0.6);
     } else if (ev.t === 'repair') {
       for (const h of ev.list) {
         const s = sprites.get(h.id);
-        if (s) { s.hp = h.hp; R.float(s.x, s.y - 26, '+' + h.n, '#b7d98a'); }
+        if (s) { s.hp = h.hp; if (s.seen) R.float(s.x, s.y - 26, '+' + h.n, '#b7d98a'); }
       }
       A.audio.sfx('repair');
       await wait(0.25);
@@ -337,7 +382,7 @@
     cam.x += a.x - b.x; cam.y += a.y - b.y; clamp();
   };
   R.home = function (p) {
-    const port = A.ports(st, p)[0];
+    const port = A.harbors(st, p)[0];
     if (port && fitZoom() < cam.z * 0.95) cam.to = { ...C(port.tile), z: cam.z };
   };
   R.resize = function () {
@@ -414,10 +459,21 @@
       const bob = calm ? 0 : Math.sin(t * 1.6 + s.seed);
       ctx.save(); ctx.translate(2, 6); ctx.rotate(s.ang); ctx.fillStyle = 'rgba(4,8,10,.45)'; ctx.beginPath(); ctx.ellipse(0, 0, 23 * k, 11 * k, 0, 0, TAU); ctx.fill(); ctx.restore();
       ctx.translate(0, bob * 1.3); ctx.rotate(s.ang + bob * 0.025); ctx.scale(k, k);
+      if (s.low && !s.up) ctx.globalAlpha = 0.62;
       A.drawShip(ctx, s.type, s.p, calm ? 0 : t + s.seed);
+      ctx.globalAlpha = 1;
       ctx.rotate(-s.ang);
-    } else { ctx.scale(k, k); A.drawStruct(ctx, s.type, s.p, calm ? 0 : t + s.seed, s.deep); }
+    } else { ctx.scale(k, k); A.drawStruct(ctx, s.type, s.p, calm ? 0 : t + s.seed, s); if (s.lvl) pips(s); }
     ctx.restore();
+  }
+
+  /** One lamp per level of a factory or concentrator. */
+  function pips(s) {
+    for (let i = 0; i < A.TOP; i++) {
+      ctx.beginPath(); ctx.arc((i - (A.TOP - 1) / 2) * 11, 11, 4.4, 0, TAU);
+      ctx.fillStyle = i < s.lvl && !s.off ? A.RES_COLORS[A.STRUCTS[s.type].makes] : '#2b3133'; ctx.fill();
+      ctx.strokeStyle = A.INK; ctx.lineWidth = 2; ctx.stroke();
+    }
   }
 
   function drawFx(f, t) {
@@ -460,10 +516,43 @@
     };
     const ball = (x, y, r, color) => { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fillStyle = color; ctx.fill(); ctx.strokeStyle = A.INK; ctx.lineWidth = 2.6; ctx.stroke(); };
     if (weapon === 'cannon') for (let i = 0; i < 3; i++) { const q = k * 1.6 - i * 0.28; if (q > 0 && q < 1) dash(q - 0.07, q, '#ffd27a', 4); }
-    if (weapon === 'scrap') for (let i = 0; i < 4; i++) { const q = k * 1.4 - i * 0.12; if (q > 0 && q < 1) ball(a.x + (b.x - a.x) * q + Math.sin(i * 5) * 7, a.y + (b.y - a.y) * q + Math.cos(i * 5) * 7, 2.6, '#a9a08c'); }
-    if (weapon === 'rail') { dash(0, 1, k < 0.35 ? '#f4ffd0' : '#c6ff3d', Math.max(0.5, 7 * (1 - k))); }
-    if (weapon === 'reactor') { ball(x, y, 12 + Math.sin(k * 40) * 2, '#9bdc2a'); ball(x, y, 5, '#f4ffd0'); }
-    if (weapon === 'mortar') { const h = Math.sin(k * Math.PI) * 74; ctx.fillStyle = 'rgba(4,8,10,.45)'; ctx.beginPath(); ctx.ellipse(x, y, 8, 5, 0, 0, TAU); ctx.fill(); ball(x, y - h, 8 + h * 0.05, '#5c6361'); }
+    if (weapon === 'scrapgun') for (let i = 0; i < 4; i++) { const q = k * 1.4 - i * 0.12; if (q > 0 && q < 1) ball(a.x + (b.x - a.x) * q + Math.sin(i * 5) * 7, a.y + (b.y - a.y) * q + Math.cos(i * 5) * 7, 2.6, '#a9a08c'); }
+    // A laser is one steady line from muzzle to target for as long as it lasts.
+    if (weapon === 'laser') {
+      const f = k < 0.08 ? k / 0.08 : k > 0.75 ? (1 - k) / 0.25 : 1, hum = calm ? 1 : 1 + 0.12 * Math.sin(k * 70);
+      ctx.lineCap = 'round'; ctx.globalAlpha = f;
+      for (const [w, col] of [[26, 'rgba(198,255,61,.22)'], [15, A.INK], [10, '#c6ff3d'], [4, '#fbffe6']]) {
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.strokeStyle = col; ctx.lineWidth = w * hum; ctx.stroke();
+      }
+      ball(a.x, a.y, 7 * hum, '#fbffe6'); ball(b.x, b.y, 11 * hum, '#e9ff9c');
+      ctx.globalAlpha = 1;
+    }
+    if (weapon === 'arc') {
+      const n = 7, len = Math.hypot(b.x - a.x, b.y - a.y) || 1, nx = -(b.y - a.y) / len, ny = (b.x - a.x) / len;
+      for (const [w, col] of [[9, A.INK], [4.5, '#7fe3ff'], [1.8, '#fff']]) {
+        ctx.lineJoin = ctx.lineCap = 'round'; ctx.globalAlpha = k > 0.8 ? (1 - k) * 5 : 1;
+        for (const side of [1, 2]) {
+          ctx.beginPath(); ctx.moveTo(a.x, a.y);
+          for (let i = 1; i < n; i++) { const o = Math.sin(Math.floor(k * 9) * 7.3 + i * 4.1 * side) * 13; ctx.lineTo(a.x + ((b.x - a.x) * i) / n + nx * o, a.y + ((b.y - a.y) * i) / n + ny * o); }
+          ctx.lineTo(b.x, b.y); ctx.strokeStyle = col; ctx.lineWidth = w; ctx.stroke();
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+    if (weapon === 'missile') for (let i = 0; i < 3; i++) {
+      const at = (q) => ({ x: a.x + (b.x - a.x) * q + Math.sin(q * Math.PI) * (i - 1) * 26, y: a.y + (b.y - a.y) * q - Math.sin(q * Math.PI) * (62 + i * 12) });
+      const q = Math.min(1, k * 1.25 - i * 0.11);
+      if (q <= 0 || q >= 1) continue;
+      for (let j = 1; j < 7; j++) if (q - j * 0.035 > 0) { const s = at(q - j * 0.035); ctx.beginPath(); ctx.arc(s.x, s.y, 2.5 + j * 0.8, 0, TAU); ctx.fillStyle = `rgba(205,200,185,${0.5 - j * 0.07})`; ctx.fill(); }
+      const p = at(q), n = at(Math.min(1, q + 0.02));
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(Math.atan2(n.y - p.y, n.x - p.x));
+      ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(4, -4); ctx.lineTo(-9, -4); ctx.lineTo(-9, 4); ctx.lineTo(4, 4); ctx.closePath(); ctx.fillStyle = '#d9d2bd'; ctx.fill(); ctx.strokeStyle = A.INK; ctx.lineWidth = 2.4; ctx.stroke();
+      ctx.restore();
+    }
+    if (weapon === 'depth') for (const i of [-1, 1]) {
+      const h = Math.sin(k * Math.PI) * 42, px = x + i * 8 * Math.sin(k * Math.PI);
+      ctx.fillStyle = 'rgba(4,8,10,.45)'; ctx.beginPath(); ctx.ellipse(px, y, 6, 4, 0, 0, TAU); ctx.fill(); ball(px, y - h, 6, '#a4532c');
+    }
     if (weapon === 'torpedo') {
       ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
       for (let i = 1; i < 5; i++) { ctx.beginPath(); ctx.arc(-10 - i * 8, Math.sin(k * 30 + i) * 3, 4.5 - i * 0.7, 0, TAU); ctx.fillStyle = `rgba(235,255,255,${0.8 - i * 0.15})`; ctx.fill(); }
@@ -497,7 +586,7 @@
         const x = tile.x * U - 14 + f * 16, y = tile.y * U + ((tile.i * 17) % 30) - 15;
         ctx.beginPath(); ctx.arc(x, y, 9, Math.PI * 1.2, Math.PI * 1.8); ctx.arc(x + 15, y, 9, Math.PI * 1.2, Math.PI * 1.8); ctx.stroke();
       }
-      for (const u of units) { ctx.save(); ctx.translate(tile.x * U + u.x, tile.y * U + u.y); A.drawUnit(ctx, u.r, clock + tile.i + u.x + 40, true); ctx.restore(); }
+      units.forEach((u, i) => { ctx.save(); ctx.translate(tile.x * U + u.x, tile.y * U + u.y); A.drawUnit(ctx, u.r, clock + tile.i + u.x + 40, true, tile.i + i); ctx.restore(); });
     }
 
     const hot = ui.hover;
@@ -505,9 +594,10 @@
     for (const e of ui.moves) drawEdge(e, hot && hot.e === e ? '#fff' : 'rgba(255,223,148,.9)', hot && hot.e === e ? 11 : 7);
     for (const e of ui.berths) drawEdge(e, hot && hot.e === e ? '#fff' : A.COLORS[ui.color].light, (hot && hot.e === e ? 13 : 9) + Math.sin(t * 4));
 
+    look();
     for (const s of sprites.values()) place(s, t);
-    const ships = [...sprites.values()].filter((s) => s.ship), builds = [...sprites.values()].filter((s) => !s.ship).sort((a, b) => a.y - b.y);
-    for (const s of ships) {
+    const ships = [...sprites.values()].filter((s) => s.ship && (s.seen || s.anim)).sort((a, b) => b.low - a.low), builds = [...sprites.values()].filter((s) => !s.ship).sort((a, b) => a.y - b.y);
+    for (const s of [...ships, ...builds.filter((s) => s.hand)]) {
       if (s.id === ui.selected) {
         ctx.beginPath(); ctx.arc(s.x, s.y, 31 + Math.sin(t * 5) * 1.5, 0, TAU); ctx.fillStyle = 'rgba(255,255,255,.32)'; ctx.fill();
         ctx.setLineDash([9, 7]); ctx.lineDashOffset = -t * 14; ctx.lineWidth = 3.5; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.setLineDash([]);
@@ -515,10 +605,10 @@
         ctx.beginPath(); ctx.arc(s.x, s.y, 27, 0, TAU); ctx.lineWidth = 3; ctx.strokeStyle = `rgba(255,255,255,${0.55 + 0.35 * Math.sin(t * 3)})`; ctx.stroke();
       }
     }
-    for (const s of builds) if (s.type !== 'fort') drawSprite(s, t);
+    for (const s of builds) if (s.type !== 'locks') drawSprite(s, t);
     for (const s of ships) drawSprite(s, t);
-    for (const s of builds) if (s.type === 'fort') drawSprite(s, t);
-    for (const s of sprites.values()) if (s.hp < s.max || s.id === ui.selected || ui.targets.includes(s.id)) bar(s, t);
+    for (const s of builds) if (s.type === 'locks') drawSprite(s, t);
+    for (const s of sprites.values()) if (s.seen && (s.hp < s.max || s.id === ui.selected || ui.targets.includes(s.id))) bar(s, t);
     for (const v of ui.verts) drawSite(v, hot && hot.v === v, t);
 
     if (ui.aim) {
