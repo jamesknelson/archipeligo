@@ -22,7 +22,7 @@
     d_disrupter: ['Fast, but has to get right up close. Cripples big ships, towers and industry.', '速いが、隣接しないと攻撃できない。大型艦・塔・産業施設に大打撃を与える。'],
     d_mothership: ['Missiles fly over mountains. With a Sentinel or Leviathan within {n} edges of the target, they reach much further.', 'ミサイルは山を越える。目標から{n}辺以内に味方のセンチネルかリヴァイアサンがいれば、はるか遠くまで届く。'],
     d_leviathan: ['Reactor battleship. Fires its laser twice a turn.', '原子炉を積んだ戦艦。1ターンに2回レーザーを撃てる。'],
-    d_harbor: ['On coastal land. Launches, repairs and supplies ships. Lose your last one and you are finished.', '海に面した陸に建設。船の建造・修理・補給を担う。最後の港を失うと敗北。'],
+    d_harbor: ['On coastal land. Launches, repairs and supplies ships. Its channels let torpedoes in. Lose your last one and you are finished.', '海に面した陸に建設。船の建造・修理・補給を担う。水路から魚雷が届く。最後の港を失うと敗北。'],
     d_harvester: ['On kelp or scrap. Gathers everything there except oil.', 'ケルプかスクラップのあるタイルに建設。石油以外を採取する。'],
     d_rig: ['On oil, at sea or on land. Pumps it up.', '海や陸の油田に建設。石油をくみ上げる。'],
     d_factory: ['On land. When you end your turn, turns 1 scrap and 1 oil into nanites. Makes more the longer it runs.', '陸に建設。ターン終了時、スクラップ1と石油1をナノマシンに変える。動かし続けるほど生産量が増える。'],

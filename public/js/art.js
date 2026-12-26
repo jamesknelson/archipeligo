@@ -4,7 +4,7 @@
  */
 (function () {
   const A = globalThis.Archi;
-  const INK = '#0c0e10', STEEL = '#7c8583', DARK = '#3c4446', RUST = '#8a4b2b', CONCRETE = '#a19a88', LAMP = '#ffd27a', GLOW = '#c6ff3d', NANO = '#ff8fc4';
+  const INK = '#0c0e10', STEEL = '#7c8583', DARK = '#3c4446', RUST = '#8a4b2b', CONCRETE = '#a19a88', LAMP = '#ffd27a', GLOW = '#c6ff3d', NANO = '#ff8fc4', WATER = '#245856';
   A.INK = INK;
   A.COLORS = [
     { main: '#dc5532', dark: '#8a2d1d', light: '#f29a76' },
@@ -140,18 +140,41 @@
       shape(c, col, disc(x + f * 13, y - f * 24, 3 + f * 6), 0); c.restore();
     }
   }
-  // o: face = which way the water is, off = switched off.
+  // o: open = the directions a harbor has water in, off = switched off.
   const STRUCTS = {
-    // A basin between two breakwaters, open to the sea, with the hall behind it.
+    // A paved quay with the hall in a basin at its centre, and a channel cut to
+    // every side ships can lie on. Channels are thick strokes, laid down one
+    // layer at a time for all sides at once, so that they run together.
     harbor(c, k, t, p, o) {
-      const a = o.face ?? 0.7, w = Math.sin(t * 3) * 1.4;
-      c.save(); c.rotate(a);
-      shape(c, INK, box(-20, -25, 59, 50, 7)); shape(c, CONCRETE, box(-18, -23, 56, 46, 6), 0);
-      shape(c, '#1d5557', box(-4, -14, 45, 28, 3), 2.4);
-      shape(c, null, line(8, -5, 18, -5), 2, 'rgba(190,215,190,.5)'); shape(c, null, line(17, 6, 28, 6), 2, 'rgba(190,215,190,.5)');
-      for (const s of [-1, 1]) { shape(c, null, line(2, 18.5 * s, 32, 18.5 * s), 2.6, k.main); shape(c, LAMP, disc(34, 18.5 * s, 2.8), 1.8); }
-      c.restore();
-      c.save(); c.translate(-Math.cos(a) * 15, -Math.sin(a) * 12 + 4);
+      const open = (o.open || [TAU / 6, 0]).map((a) => [Math.cos(a), Math.sin(a)]), w = Math.sin(t * 3) * 1.4;
+      // The bank is thicker where it faces us.
+      const mouth = (z) => 41.5 + Math.max(0, z) * 11;
+      const cut = (width, r, col) => {
+        c.beginPath(); for (const [x, z] of open) { c.moveTo(0, 0); c.lineTo(x * mouth(z), z * mouth(z)); }
+        c.lineCap = 'butt'; c.lineWidth = width; c.strokeStyle = col; c.stroke();
+        c.beginPath(); c.arc(0, 0, r, 0, TAU); c.fillStyle = col; c.fill();
+      };
+      const quay = (r) => (c) => { for (let i = 0; i < 6; i++) c.lineTo(Math.cos(((i + 0.5) * TAU) / 6) * r, Math.sin(((i + 0.5) * TAU) / 6) * r); c.closePath(); };
+      shape(c, CONCRETE, quay(41), 2.6);
+      cut(27, 28.5, k.main); cut(22.5, 26.2, INK);
+      // Past the bank the water fades into the open sea, hiding the shoreline.
+      for (const [x, z] of open) {
+        const m = mouth(z), g = c.createLinearGradient(x * m, z * m, x * 64, z * 64);
+        g.addColorStop(0, WATER); g.addColorStop(1, 'rgba(36,88,86,0)');
+        c.beginPath(); c.moveTo(x * (m - 1), z * (m - 1)); c.lineTo(x * 64, z * 64); c.lineWidth = 22.5; c.strokeStyle = g; c.stroke();
+      }
+      cut(17.5, 23.7, WATER);
+      open.forEach(([x, z], i) => {
+        for (const at of [0, 0.5]) {
+          const f = (t * 0.16 + at + i * 0.23) % 1, r = 25 + f * 27;
+          c.globalAlpha = Math.sin(f * Math.PI) * 0.65;
+          shape(c, null, line(x * r - z * 4.5, z * r + x * 4.5, x * r + z * 4.5, z * r - x * 4.5), 2, '#cfe0c8');
+        }
+        c.globalAlpha = 1;
+        for (const side of [-1, 1]) shape(c, LAMP, disc(x * 36 - z * 13.4 * side, z * 36 + x * 13.4 * side, 2.2), 1.6);
+      });
+      c.save(); c.translate(0, 3);
+      shape(c, INK, disc(0, 7, 18.5, 12)); shape(c, k.dark, disc(0, 4.5, 18.5, 12)); shape(c, CONCRETE, disc(0, 2, 18.5, 12));
       smoke(c, -13, -25, t);
       shape(c, RUST, box(-16, -24, 6, 18)); shape(c, k.main, box(-16, -20, 6, 4), 1.4);
       shape(c, CONCRETE, poly(-19, 8, -16, -9, 13, -9, 16, 8)); shape(c, k.main, poly(-16, -9, -11, -15, 9, -15, 13, -9));
@@ -336,7 +359,7 @@
     c.scale((size * 2) / 64, (size * 2) / 64);
     c.translate(32, 32);
     if (kind === 'ship') { const z = { skiff: 1.45, gunboat: 1.15, support: 1.2, manta: 1.15, sentinel: 1.12, disrupter: 1.1 }[type] || 0.95; c.rotate(-0.5); c.scale(z, z); if (type === 'manta') c.translate(4, 0); A.drawShip(c, type, p); }
-    else if (kind === 'struct') { const [y, z] = { harbor: [3, 0.8], harvester: [9, 1.3], rig: [16, 1.02], factory: [12, 1.02], concentrator: [11, 1.02], tower: [15, 1.25], laser: [18, 1.02], locks: [0, 1.5] }[type]; c.translate(type === 'harbor' ? -5 : 0, y); c.scale(z, z); A.drawStruct(c, type, p); }
+    else if (kind === 'struct') { const [y, z] = { harbor: [1, 0.64], harvester: [9, 1.3], rig: [16, 1.02], factory: [12, 1.02], concentrator: [11, 1.02], tower: [15, 1.25], laser: [18, 1.02], locks: [0, 1.5] }[type]; c.translate(type === 'harbor' ? -4 : 0, y); c.scale(z, z); A.drawStruct(c, type, p); }
     else if (kind === 'res') { c.scale(2.3, 2.3); A.drawToken(c, type); }
     else if (kind === 'emblem') { shape(c, A.COLORS[p].main, disc(0, 0, 27), 5); A.emblem(c, p, 0, p === 1 ? 2 : 0, 11); }
     const url = cv.toDataURL();

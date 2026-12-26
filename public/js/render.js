@@ -177,16 +177,15 @@
 
   function addSprite(u) {
     const ship = A.isShip(u), at = home(u);
-    const s = { id: u.id, ship, type: u.type, p: u.p, x: at.x, y: at.y, ang: ship ? G.edges[u.e].ang : 0, hp: u.hp, max: A.maxHp(u), low: ship && !!A.SHIPS[u.type].under, seen: true, face: u.type === 'harbor' ? outlook(u.tile) : 0, born: -9, flash: -9, seed: (u.id * 1.7) % 6 };
+    const s = { id: u.id, ship, type: u.type, p: u.p, x: at.x, y: at.y, ang: ship ? G.edges[u.e].ang : 0, hp: u.hp, max: A.maxHp(u), low: ship && !!A.SHIPS[u.type].under, seen: true, open: u.type === 'harbor' ? shores(u.tile) : null, born: -9, flash: -9, seed: (u.id * 1.7) % 6 };
     sprites.set(u.id, s);
     trim(s, u);
     return s;
   }
-  /** The angle from a harbor to the best stretch of open water beside it. */
-  function outlook(tile) {
-    const t = G.tiles[tile], open = t.e.map((e) => G.edges[e]).filter((e) => e.nav);
-    const wide = open.filter((e) => e.t.some((n) => !G.tiles[n].land)), e = (wide.length ? wide : open).reduce((a, b) => (b.y > a.y + 0.01 ? b : a));
-    return Math.atan2(e.y - t.y, e.x - t.x);
+  /** The directions a tile has water in: every side that a ship, or a torpedo, can come from. */
+  function shores(tile) {
+    const t = G.tiles[tile];
+    return t.e.map((e) => G.edges[e]).filter((e) => e.nav).map((e) => Math.atan2(e.y - t.y, e.x - t.x));
   }
   /** Copy across what only changes the look. */
   function trim(s, u) {
