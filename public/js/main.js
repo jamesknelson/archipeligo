@@ -3,6 +3,7 @@
   const A = globalThis.Archi, R = A.render, T = A.T;
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
+  // The keys keep the game's first name, so nobody loses a game or their settings.
   const store = {
     get(k) { try { return JSON.parse(localStorage.getItem('archipeligo.' + k)); } catch { return null; } },
     set(k, v) { try { localStorage.setItem('archipeligo.' + k, JSON.stringify(v)); } catch { /* private mode */ } },
@@ -110,7 +111,7 @@
     cfg.seats[i] = Object.assign({ kind: ['human', 'ai', 'off', 'off'][i], name: '', level: 1, lang: opts.lang }, cfg.seats[i]);
   cfg.seed = newSeed();
   const active = () => cfg.seats.map((s, i) => ({ ...s, color: i })).filter((s) => s.kind !== 'off');
-  const LOGO = [...'archipeligo'];
+  const LOGO = [...'arkiperago'];
   // Inside someone else's page (such as a claude.ai artifact) there is no address to pass on.
   const canLink = self === top;
   const byLink = () => canLink && !!cfg.remote && active().filter((s) => s.kind === 'human').length > 1;
@@ -133,7 +134,7 @@
     const count = active().length;
     const save = store.get('game');
     $('setup').innerHTML = `
-      <h1 class="logo" aria-label="archipeligo">${LOGO.map((l, i) => `<span aria-hidden="true" style="color:${i % 4 === 2 ? '#dc5532' : '#ddd3b8'};transform:translateY(${[0, 2, -1, 1][i % 4]}px) rotate(${[-2, 1, 0, 2, -1][i % 5]}deg)">${l}</span>`).join('')}</h1>
+      <h1 class="logo" aria-label="arkiperago">${LOGO.map((l, i) => `<span aria-hidden="true" style="color:${i % 4 === 2 ? '#dc5532' : '#ddd3b8'};transform:translateY(${[0, 2, -1, 1][i % 4]}px) rotate(${[-2, 1, 0, 2, -1][i % 5]}deg)">${l}</span>`).join('')}</h1>
       <p class="tag">${T('tagline')}</p>
       ${gameList()}
       <div class="row"><span class="lab">${T('mapSize')}</span>${seg('size', A.SIZES)}</div>

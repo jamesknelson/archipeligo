@@ -1,8 +1,10 @@
 // Read by Cloudflare's `cf` command. Deploy with: npm run deploy
 export default {
   worker: {
+    // Not shown to players. A new name here would make a second Worker.
     name: "archipeligo",
     compatibilityDate: "2026-12-25",
-    domains: ["archipeligo-game.com", "www.archipeligo-game.com"],
+    // Saved games stay with the address they were started on, so the old one stays up.
+    domains: ["arkiperago.com", "www.arkiperago.com", "archipeligo-game.com", "www.archipeligo-game.com"],
   },
 };

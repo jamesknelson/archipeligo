@@ -1,4 +1,4 @@
-# archipeligo
+# arkiperago
 
 A turn-based naval strategy game among the ruins of a drowned world, for 2–4 players: people sharing one device, computer players, or a mix. English and Japanese, chosen per player. Destroy every enemy harbor to win.
 
@@ -56,6 +56,6 @@ Needs Node.
 Needs Cloudflare's CLI (`npm install --global cf`) and `cf auth login` once.
 
     npm run deploy:check            # dry run, uploads nothing
-    npm run deploy                  # tests, then deploys public/ to archipeligo-game.com
+    npm run deploy                  # tests, then deploys public/ to arkiperago.com
 
-The Worker name and domains are in `cloudflare.config.ts`.
+The Worker name and domains are in `cloudflare.config.ts`. The game used to be called archipeligo: the Worker, the browser storage keys and the old domain keep that name. Browsers store saved games per domain, so archipeligo-game.com has to stay up, without a redirect, for as long as people have games there.

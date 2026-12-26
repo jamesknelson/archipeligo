@@ -85,7 +85,7 @@
     sendNote: ['Send {name} this link. It shows what happened, then starts their turn.', '{name}にこのリンクを送ってください。開くと、これまでの動きが流れてから番が始まります。'],
     send: ['Send link', 'リンクを送る'], copy: ['Copy link', 'リンクをコピー'], copied: ['Copied', 'コピーしました'],
     waiting: ['Waiting for {name}', '{name}の番を待っています'],
-    linkText: ['archipeligo: your turn, {name}', 'archipeligo：{name}の番です'], linkOver: ['archipeligo: see how it ended', 'archipeligo：決着がつきました'],
+    linkText: ['arkiperago: your turn, {name}', 'arkiperago：{name}の番です'], linkOver: ['arkiperago: see how it ended', 'arkiperago：決着がつきました'],
     // previews in chat apps
     pageTurn: ['Player {n}\u2019s turn ({color})', 'プレイヤー{n}（{color}）の番です'],
     pageTurnNote: ['Open to see what happened and take your turn.', '開くと、これまでの動きを見てから自分の番を始められます。'],

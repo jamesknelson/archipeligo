@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import A from '../test/load.js';
 
-const SITE = 'https://archipeligo-game.com/';
+const SITE = 'https://arkiperago.com/';
 const root = new URL('../public/', import.meta.url);
 if (!A.WORDS) vm.runInThisContext(fs.readFileSync(new URL('js/i18n.js', root), 'utf8'));
 
@@ -20,7 +20,7 @@ function page(lang, title, note, image) {
 <script>location.replace('../../' + location.hash)</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="${note}">
-<meta property="og:site_name" content="archipeligo">
+<meta property="og:site_name" content="arkiperago">
 <meta property="og:type" content="website">
 <meta property="og:title" content="${title}">
 <meta property="og:description" content="${note}">
