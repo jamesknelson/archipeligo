@@ -311,6 +311,13 @@
     let evs;
     try { evs = A.apply(S.st, action); } catch (e) { console.error(e); A.audio.sfx('no'); return; }
     S.undo.push(before);
+    // Until the link is passed on, the turn can be picked up again as it was. Not
+    // once a computer has moved: that would be a second try, knowing its answer.
+    const L = S.link;
+    if (L && action.t === 'end') {
+      L.back = S.st.winner < 0 && !isAI() && !isMine() ? { code: L.code, seq: L.seq, mine: L.log.slice(L.from) } : null;
+      S.kept = S.undo.slice(0, -1);
+    }
     if (action.t === 'end') { S.undo = []; S.mode = { k: 'none' }; }
     // No taking back a look at a hidden Manta.
     if (hidden.some((id) => { const u = A.find(S.st, id); return !u || A.sees(S.st, me, u); })) S.undo = [];
@@ -382,7 +389,7 @@
   }
 
   /* ---------- games by link ----------
-   * S.link = { id, me, base, log, from, code, seq, sent, shared }
+   * S.link = { id, me, base, log, from, code, seq, sent, shared, back }
    *   me        the seat played on this device
    *   base, log the game when the next player last saw it, and every action since
    *   from      where in the log the actions played on this device begin
@@ -422,7 +429,7 @@
   function keepLink() {
     const L = S.link, st = S.replay ? S.replay.final : S.st, all = links(), tag = ({ name, color }) => ({ name, color });
     all[L.id] = {
-      code: L.code, seq: L.seq, me: L.me, sent: L.sent, shared: !!L.shared, mine: L.log.slice(L.from), lang: st.players[L.me].lang, at: Date.now(),
+      code: L.code, seq: L.seq, me: L.me, sent: L.sent, shared: !!L.shared, mine: L.log.slice(L.from), back: L.back || null, lang: st.players[L.me].lang, at: Date.now(),
       round: st.round, over: st.winner >= 0, turn: tag(st.players[st.cur]), who: st.players.filter((p) => p.kind === 'human').map(tag),
     };
     const old = Object.keys(all).sort((a, b) => all[b].at - all[a].at).slice(12);
@@ -471,7 +478,18 @@
     const st = g.final, log = [...g.log];
     for (const a of rec.mine) { try { A.apply(st, a); log.push(a); } catch (e) { console.error(e); break; } }
     st.players[rec.me].lang = rec.lang;
-    begin(st, { id: g.id, me: rec.me, base: g.base, log, from: g.log.length, code: rec.code, seq: rec.seq, sent: rec.sent, shared: rec.shared });
+    begin(st, { id: g.id, me: rec.me, base: g.base, log, from: g.log.length, code: rec.code, seq: rec.seq, sent: rec.sent, shared: rec.shared, back: rec.back });
+  }
+
+  /** Take back "end turn". */
+  function resumeTurn() {
+    const L = S.link, kept = S.kept || [], lang = S.st.players[L.me].lang;
+    if (!L.back) return;
+    A.audio.sfx('tap');
+    openRecord({ ...L.back, me: L.me, lang, sent: false, shared: false, back: null });
+    S.undo = kept.map((j) => { const o = JSON.parse(j); o.players[L.me].lang = lang; return JSON.stringify(o); });
+    S.kept = null;
+    refresh();
   }
 
   /** A turn we have not seen yet: say whose it is, then show what happened. */
@@ -537,9 +555,16 @@
     A.lang = mine;
     return text;
   }
-  function passedOn() { S.link.shared = true; save(); }
+  /** The link is out, or on show to be copied by hand: the turn cannot be taken back. */
+  function passedOn(shared) {
+    if (!S.link) return;
+    if (shared) S.link.shared = true;
+    S.link.back = null;
+    save();
+    if (S.dialog) S.dialog();
+  }
   async function sendLink() {
-    try { await navigator.share({ text: linkMessage(), url: address() }); passedOn(); } catch (e) { if (e.name !== 'AbortError') copyLink(); }
+    try { await navigator.share({ text: linkMessage(), url: address() }); passedOn(true); } catch (e) { if (e.name !== 'AbortError') copyLink(); }
   }
   async function copyLink() {
     const url = address(), field = document.createElement('textarea');
@@ -551,8 +576,7 @@
       field.remove();
     }
     S.copied = done ? 'yes' : 'no';
-    if (done) passedOn();
-    if (S.dialog) S.dialog();
+    passedOn(done);
   }
   const sendButtons = () => `${navigator.share ? `<button class="btn go" data-do="send">${T('send')}</button>` : ''}<button class="btn ${navigator.share ? '' : 'go'}" data-do="copy">${T(S.copied === 'yes' ? 'copied' : 'copy')}</button>${S.copied === 'no' ? `<input class="url" readonly value="${esc(address())}" aria-label="${T('copy')}" onfocus="this.select()">` : ''}`;
   const sending = (d) => { if (d.do === 'send') sendLink(); if (d.do === 'copy') copyLink(); };
@@ -565,10 +589,11 @@
       const n = { name: name(p) };
       c.className = 'mid';
       c.innerHTML = `<img class="big" src="${A.thumb('emblem', 0, S.st.players[p].color, 104)}" alt=""><h2>${T(again ? 'waiting' : 'sendTo', n)}</h2><p>${T('sendNote', n)}</p>
-        <div class="stack">${sendButtons()}${again ? `<button class="btn" data-do="here">${T('playAs', n)}</button>` : ''}<button class="btn" data-do="close">${T('look')}</button></div>`;
+        <div class="stack">${sendButtons()}${again ? `<button class="btn" data-do="here">${T('playAs', n)}</button>` : ''}${S.link.back ? `<button class="btn" data-do="back">${T('goBack')}</button>` : ''}<button class="btn" data-do="close">${T('look')}</button></div>`;
     });
     S.act = (d) => {
       sending(d);
+      if (d.do === 'back') resumeTurn();
       if (d.do === 'here') arrive(S.link.code, A.link.unpack(S.link.code));
     };
   }
@@ -736,7 +761,18 @@
     select(list[(i + 1) % list.length].id, true);
   }
   const toggle = (k) => { if (!myTurn()) return; A.audio.sfx('tap'); setMode(S.mode.k === k ? { k: 'none' } : { k }); };
-  const endTurn = () => { if (myTurn()) act({ t: 'end' }); };
+  function endTurn() {
+    if (!myTurn()) return;
+    const st = S.st, n = st.players.length;
+    let next = (st.cur + 1) % n;
+    while (!st.players[next].alive) next = (next + 1) % n;
+    if (!S.link || st.players[next].kind !== 'ai') return act({ t: 'end' });
+    open((c) => {
+      c.className = 'mid';
+      c.innerHTML = `<h2>${T('sureEnd')}</h2><p>${T('sureEndNote')}</p><div class="stack"><button class="btn go" data-do="end">${T('end')}</button><button class="btn" data-do="close">${T('keepOn')}</button></div>`;
+    });
+    S.act = (d) => { if (d.do === 'end') { shut(); act({ t: 'end' }); } };
+  }
 
   $('bBuild').onclick = () => toggle('build');
   $('bShips').onclick = () => toggle('launch');

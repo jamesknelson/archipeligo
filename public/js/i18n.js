@@ -99,6 +99,8 @@
     sendTo: ['Pass to {name}', '{name}に番を渡す'],
     sendNote: ['Send {name} this link. It shows what happened, then starts their turn.', '{name}にこのリンクを送ってください。開くと、これまでの動きが流れてから番が始まります。'],
     send: ['Send link', 'リンクを送る'], copy: ['Copy link', 'リンクをコピー'], copied: ['Copied', 'コピーしました'],
+    goBack: ['Back to my turn', '自分の番に戻る'],
+    sureEnd: ['End your turn?', 'ターンを終了しますか？'], sureEndNote: ['A computer player moves next, so you cannot take this back.', '次はコンピューターが動くので、あとから取り消せません。'], keepOn: ['Keep playing', 'まだ続ける'],
     waiting: ['Waiting for {name}', '{name}の番を待っています'],
     linkText: ['arkiperago: your turn, {name}', 'arkiperago：{name}の番です'], linkOver: ['arkiperago: see how it ended', 'arkiperago：決着がつきました'],
     // previews in chat apps
