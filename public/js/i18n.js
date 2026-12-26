@@ -111,8 +111,6 @@
     goBack: ['Back to my turn', '自分の番に戻る'],
     sureEnd: ['End your turn?', 'ターンを終了しますか？'], sureEndNote: ['A computer player moves next, so you cannot take this back.', '次はコンピューターが動くので、あとから取り消せません。'], keepOn: ['Keep playing', 'まだ続ける'],
     waiting: ['Waiting for {name}', '{name}の番を待っています'],
-    linkInvite: ['{name} has been invited to play arkiperago', '{name}さん、arkiperagoに招待されました'],
-    linkText: ['arkiperago: {name}\u2019s turn', 'arkiperago：{name}の番です'], linkOver: ['arkiperago: see how it ended', 'arkiperago：決着がつきました'],
     // previews in chat apps
     pageTurn: ['Player {n}\u2019s turn ({color})', 'プレイヤー{n}（{color}）の番です'],
     pageTurnNote: ['Open to see what happened and take your turn.', '開くと、これまでの動きを見てから自分の番を始められます。'],

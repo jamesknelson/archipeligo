@@ -1,6 +1,7 @@
 // Writes public/turn/: a tiny page per player and language, so that a link
 // shared in a chat shows whose turn it is. Chat apps read the page but neither
 // see what follows the # nor run scripts; people are sent straight on to the game.
+// data-named is the title once the player has a name: worker.js fills it in.
 //
 //   npm run pages      after changing the words or this file
 import fs from 'node:fs';
@@ -11,9 +12,9 @@ const SITE = 'https://arkiperago.com/';
 const root = new URL('../public/', import.meta.url);
 if (!A.WORDS) vm.runInThisContext(fs.readFileSync(new URL('js/i18n.js', root), 'utf8'));
 
-function page(lang, title, note, image) {
+function page(lang, title, note, image, named) {
   return `<!DOCTYPE html>
-<html lang="${lang}">
+<html lang="${lang}"${named ? ` data-named="${named}"` : ''}>
 <head>
 <meta charset="utf-8">
 <title>${title}</title>
@@ -47,7 +48,7 @@ export function pages() {
     for (let color = 0; color < 4; color++)
       for (let n = 1; n <= 4; n++)
         for (const join of [false, true])
-          out[A.link.page({ n, color, lang, join })] = page(lang, A.T(join ? 'pageJoin' : 'pageTurn', { n, color: A.T('color' + color) }), A.T(join ? 'pageJoinNote' : 'pageTurnNote'), 'turn-' + (color + 1));
+          out[A.link.page({ n, color, lang, join })] = page(lang, A.T(join ? 'pageJoin' : 'pageTurn', { n, color: A.T('color' + color) }), A.T(join ? 'pageJoinNote' : 'pageTurnNote'), 'turn-' + (color + 1), A.T(join ? 'invited' : 'yourTurn', { name: '{name}' }));
   }
   A.lang = was;
   return out;

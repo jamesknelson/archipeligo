@@ -434,11 +434,15 @@
   const setHash = (code) => { if (canLink) try { history.replaceState(null, '', code ? '#' + A.link.airy(code) : location.pathname + location.search); } catch { /* not allowed here */ } };
   /** Who the link is for: the next player, or at the end somebody who has not seen it. */
   const receiver = () => { const st = S.st; return (st.winner >= 0 && st.players.find((p, i) => p.kind === 'human' && i !== S.link.me)) || st.players[st.cur]; };
-  /** The link to share. It goes by way of a page whose preview says whose turn it is. */
+  /** The link to share. It goes by way of a page whose preview says whose turn it is,
+   *  so it needs no message with it. */
   function address() {
     const st = S.st, home = location.href.split(/[?#]/)[0], code = '#' + A.link.airy(S.link.code);
     if (!/^http/.test(home)) return home + code;   // opened as a file: folders have no pages there
-    return new URL('turn/' + A.link.page({ over: st.winner >= 0, n: st.cur + 1, color: st.players[st.cur].color, lang: receiver().lang, join: A.link.invites(st) }) + '/', home).href + code;
+    const over = st.winner >= 0, { name: who, color } = st.players[st.cur];
+    // Where worker.js runs. A plain file server, as used for development, has no page for a name.
+    const named = !over && /^https/.test(home) ? A.link.named(who) : '';
+    return new URL(`turn/${A.link.page({ over, n: st.cur + 1, color, lang: receiver().lang, join: A.link.invites(st) })}/${named}`, home).href + code;
   }
 
   function newLink(st) {
@@ -692,14 +696,6 @@
   }
   function skipReplay() { S.replay.skip = true; R.speed = 40; }
 
-  /** The message goes to somebody else, so it is written in their language. */
-  function linkMessage() {
-    const st = S.st, mine = A.lang;
-    A.lang = receiver().lang;
-    const text = st.winner >= 0 ? T('linkOver') : T(A.link.invites(st) ? 'linkInvite' : 'linkText', { name: plainName(st.cur) });
-    A.lang = mine;
-    return text;
-  }
   /** The link is out, or on show to be copied by hand: the turn cannot be taken back. */
   function passedOn(shared) {
     if (!S.link) return;
@@ -709,7 +705,7 @@
     if (S.dialog) S.dialog();
   }
   async function sendLink() {
-    try { await navigator.share({ text: linkMessage(), url: address() }); passedOn(true); } catch (e) { if (e.name !== 'AbortError') copyLink(); }
+    try { await navigator.share({ url: address() }); passedOn(true); } catch (e) { if (e.name !== 'AbortError') copyLink(); }
   }
   async function copyLink() {
     const url = address(), field = document.createElement('textarea');

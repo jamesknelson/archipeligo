@@ -14,7 +14,7 @@ To play on a phone, serve the folder and open it over your Wi-Fi:
 
 ## Files
 
-`public/` is the game, and exactly what gets deployed. Everything outside it stays private.
+`public/` is the game, and gets deployed as it is, along with `worker.js`. Everything else stays private.
 
 | File | What it holds |
 | --- | --- |
@@ -30,15 +30,17 @@ To play on a phone, serve the folder and open it over your Wi-Fi:
 | `public/turn/` | Previews for shared links, written by `tools/turn-pages.js` |
 | `public/v1/` | The first edition, frozen, so games started before the redesign can be finished |
 | `public/icons/`, `favicon.ico`, `manifest.webmanifest` | Home screen and tab icons, and the picture shown when a link is shared |
+| `worker.js` | Puts the next player's name in the preview of a shared link. The only code that runs on a server |
 
 To rebalance the game, edit the tables at the top of `public/js/rules.js`; the help screen and unit panels read from them.
 
 ## Playing by link
 
-There is no server. A link carries the game as it stood when the next player last played, plus every action since, so their screen can replay what they missed. It all sits after the `#`, which browsers never send to the host.
+No server keeps any games. A link carries the game as it stood when the next player last played, plus every action since, so their screen can replay what they missed. It all sits after the `#`, which browsers never send to the host.
 
 - Shared links go through a page in `public/turn/`, so a chat app's preview can say "Player 2's turn". `npm run pages` writes those pages from the word list; a test fails if they are out of date.
-- Links end up in group chats, so anyone may open one. Someone new can watch, or say who they are and pick a name and colour. In the first round the preview and the message are an invitation.
+- If the next player has a name, it is added as a folder: `/turn/2-bone-en/Yuki/`. No file matches that, so Cloudflare runs `worker.js`, which serves the same page with "Yuki's turn" as its title. The name is therefore sent to Cloudflare; the script keeps nothing and its logs are off. `npm start` has no such script, so names are only added on https.
+- Links end up in group chats, so anyone may open one. Someone new can watch, or say who they are and pick a name and colour. In the first round the preview is an invitation.
 - Shared links have a dot after every 100 characters. Without them, Apple's Messages cuts a link in two when more than 301 letters and digits come in a row. The dots are dropped when a link is opened.
 - Only the seed of the map is sent, so the map generator must give the same result in every browser. A test guards this.
 - After a change to costs or stats, games in progress carry on; moves that are no longer legal are left out of the replay.
@@ -68,6 +70,10 @@ Needs Node.
 Needs Cloudflare's CLI (`npm install --global cf`) and `cf auth login` once.
 
     npm run deploy:check            # dry run, uploads nothing
-    npm run deploy                  # tests, then deploys public/ to arkiperago.com
+    npm run deploy                  # tests, then deploys to arkiperago.com
+
+Both first run `tools/build.js`, which copies `public/` and `worker.js` to where `cf deploy --prebuilt` looks for them. Nothing is compiled.
+
+The script fits in Cloudflare's free plan: 100,000 runs a day, a few for each link sent. Files in `public/` do not count. Past that, links with a name in them fail until the next day; nothing is billed.
 
 The Worker name and domains are in `cloudflare.config.ts`. The game used to be called archipeligo: the Worker, the browser storage keys and the old domain keep that name. Browsers store saved games per domain, so archipeligo-game.com has to stay up, without a redirect, for as long as people have games there.

@@ -184,6 +184,9 @@
     /** The folder in turn/ whose preview says whose turn it is: see tools/turn-pages.js. */
     page: ({ over, n, color, lang, join }) => (over ? 'over' : (join ? 'join-' : '') + n + '-' + A.WORDS['color' + color][0].toLowerCase()) + '-' + lang,
 
+    /** The current player's name as the next folder, for worker.js to put in the preview. */
+    named: (name) => (/^\.*$/.test(name) ? '' : encodeURIComponent(name.replace(/[\ud800-\udfff]/gu, '')).replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16)) + '/'),
+
     airy: (code) => code.match(/.{1,100}/g).join('.'),
     /** In the first round, whoever is up next has only just been asked to play. */
     invites: (st) => st.round === 1 && st.winner < 0,
