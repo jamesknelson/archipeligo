@@ -173,10 +173,15 @@
   /* ---------- links ---------- */
 
   const copy = (o) => JSON.parse(JSON.stringify(o));
+  const bits = (st) => { const w = writer(); putState(w, st); return w.done(); };
   const print = (st, format) => { const w = writer(); putState(w, st, format); return short(w.done() + st.winner, 18); };
 
   A.link = {
+    hash,
     newId: () => Math.floor(Math.random() * 2 ** 30),
+
+    /** Is this the same position? */
+    same: (a, b) => a.seed === b.seed && a.R === b.R && bits(a) === bits(b),
 
     /** Later turns of the same game have higher numbers. */
     seq: (st) => st.round * st.players.length + st.cur + (st.winner >= 0 ? 0.5 : 0),

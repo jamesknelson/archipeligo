@@ -11,6 +11,7 @@
     "matchups": "node test/matchups.js",
     "duel": "node test/duel.js",
     "pages": "node tools/turn-pages.js",
+    "recording": "node tools/recording.js",
     "build": "node tools/build.js",
     "deploy:check": "npm run build && cf deploy --prebuilt --dry-run",
     "deploy": "npm test && npm run build && cf deploy --prebuilt"

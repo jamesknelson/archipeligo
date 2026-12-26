@@ -238,6 +238,7 @@
 
   async function begin(st, link = null) {
     const tok = enter(st, link);
+    A.recorder.begin(link ? null : st);
     save();
     if (link) setHash(link.code);
     if (isMine() && st.winner < 0) await greet(st.cur);
@@ -257,7 +258,11 @@
     else if (L && L.log.length > L.from && L.log.at(-1).t === 'end') stamp(false);
   }
 
-  function save() { if (S.link) keepLink(); else if (S.st.winner >= 0) store.del('game'); else store.set('game', S.st); }
+  function save() {
+    if (S.link) return keepLink();
+    if (S.st.winner >= 0) store.del('game'); else store.set('game', S.st);
+    A.recorder.save(S.st);
+  }
 
   /** On a shared device, wait for the next person before going on. */
   function greet(p) {
@@ -316,7 +321,7 @@
 
   /** Keep what was just done, by a person or the computer. */
   function record(action) {
-    if (S.link) S.link.log.push(action);
+    if (S.link) S.link.log.push(action); else A.recorder.add(action);
     if (S.link && S.st.winner >= 0) stamp(true); else save();
   }
 
@@ -391,7 +396,7 @@
   function undo() {
     if (!myTurn() || !S.undo.length) return;
     S.st = JSON.parse(S.undo.pop());
-    if (S.link) S.link.log.pop();
+    if (S.link) S.link.log.pop(); else A.recorder.undo();
     if (S.mode.k === 'ship' && !A.find(S.st, S.mode.id)) S.mode = { k: 'none' };
     if (S.mode.k === 'ship') S.mode = { k: 'ship', id: S.mode.id };
     if (S.mode.k === 'info') S.mode = { k: 'none' };

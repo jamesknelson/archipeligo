@@ -27,6 +27,7 @@ To play on a phone, serve the folder and open it over your Wi-Fi:
 | `public/js/render.js` | Map, camera, animation |
 | `public/js/audio.js` | Synthesised music and effects |
 | `public/js/main.js` | Setup, input, panels, dialogs |
+| `public/js/recorder.js` | Keeps the last ten games against the computer in the browser, to study them |
 | `public/turn/` | Previews for shared links, written by `tools/turn-pages.js` |
 | `public/v1/` | The first edition, frozen, so games started before the redesign can be finished |
 | `public/icons/`, `favicon.ico`, `manifest.webmanifest` | Home screen and tab icons, and the picture shown when a link is shared |
@@ -64,6 +65,12 @@ Needs Node.
     npm test                        # rules, computer player, translations
     npm run simulate -- 20          # computer-only games: length, fairness, hunger, what gets built
     npm run matchups                # which ship beats which, for its price
+
+To see how people beat the computer: on the page, `copy(Arki.recordings())` in the browser's console copies the last ten games against it, without names (`Arki.recordings(1)` for only the latest). Nothing is sent anywhere. Then
+
+    pbpaste | npm run recording     # both economies side by side, round by round
+
+A recording only plays back under the rules it was made with; the tool says so if they have changed.
 
 ## Deploy it
 
