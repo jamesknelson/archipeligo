@@ -25,7 +25,7 @@
   const name = (i) => esc(plainName(i));
   const resImg = (r) => `<img src="${A.thumb('res', r)}" alt="${T(A.RES[r])}">`;
   const priceTag = (cost, have) => '<span class="price">' + cost.map((n, r) => (n ? `<span${have && have[r] < n ? ' class="lack"' : ''}>${resImg(r)}${n}</span>` : '')).join('') + '</span>';
-  const describe = (type) => { const X = A.SHIPS[type] || A.STRUCTS[type]; return T('d_' + type, { r: X.range, n: X.hit || X.reach || A.SPOT, m: X.land }); };
+  const describe = (type) => { const X = A.SHIPS[type] || A.STRUCTS[type]; return T('d_' + type, { r: X.range, n: X.hit || X.reach || A.SPOT, m: X.land || X.gap }); };
   const weaponName = (w) => T(w === 'laser' ? 'laserW' : w);
   const typeName = (u) => T(u.type);
   const amounts = (y) => '<span class="price">' + y.map((n, r) => (n ? `<span>${resImg(r)}${n}</span>` : '')).join('') + '</span>';
@@ -804,7 +804,7 @@
 
   function siteNote(type) {
     const st = S.st, at = A.sites(st, st.cur, type);
-    if (!at.length) return T(A.STRUCTS[type].expert ? 'noExpert' : 'noSite');
+    if (!at.length) return T(A.STRUCTS[type].expert ? 'noExpert' : type === 'harbor' ? 'noHarbor' : 'noSite');
     const crew = at.map((i) => A.crew(st, st.cur, i, type)).find((k) => k?.mp);
     return T('pickSite') + (crew ? (A.lang === 'ja' ? '' : ' ') + T(A.STRUCTS[type].expert ? 'pickExpert' : 'pickCrew') : '');
   }

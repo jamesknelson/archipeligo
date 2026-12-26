@@ -152,6 +152,21 @@ test('uranium is always within reach of an Engineer', () => {
   }
 });
 
+test('harbors of one player keep their distance', () => {
+  const st = rich(make()), G = A.G(st), s = st.ships[0], home = harbor(st, 0).tile, theirs = harbor(st, 1).tile;
+  let near = 0, far = 0;
+  for (const t of G.tiles) if (A.fits(G, 'harbor', t.i) && !A.buildingAt(st, t.i)) {
+    s.e = navOf(G, t.i)[0];
+    const ok = A.tileDist(G, t.i, home) > A.STRUCTS.harbor.gap;
+    assert.equal(A.sites(st, 0, 'harbor').includes(t.i), ok, 'only your own harbors count');
+    if (ok) far++; else near++;
+  }
+  assert(near && far);
+  const at = G.tiles.find((t) => A.fits(G, 'harbor', t.i) && A.tileDist(G, t.i, home) === 3 && t.i !== theirs).i;
+  s.e = navOf(G, at)[0]; A.apply(st, { t: 'build', type: 'harbor', at });
+  assert.equal(A.harbors(st, 0).length, 2);
+});
+
 test('locks only stand in passages between land', () => {
   let some = 0;
   for (let seed = 1; seed <= 10; seed++) {

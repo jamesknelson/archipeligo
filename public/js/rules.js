@@ -41,8 +41,9 @@
 
   // "hit" is what a tower does to any ship, "land" what it does to any building,
   // and "ret" what a structure answers an attack with. "expert" takes an Engineer.
+  // "gap" is how many tiles have to lie between two harbors of the same player.
   A.STRUCTS = {
-    harbor:       { cost: [0, 10, 3, 0, 0], hp: 22, kind: 'harbor', range: 2, ret: 2, weapon: 'cannon', income: [3, 1, 0, 0, 0], sonar: 2, heals: 3 },
+    harbor:       { cost: [0, 10, 3, 0, 0], hp: 22, kind: 'harbor', range: 2, ret: 2, weapon: 'cannon', income: [3, 1, 0, 0, 0], sonar: 2, heals: 3, gap: 2 },
     harvester:    { cost: [0, 3, 0, 0, 0], hp: 6, kind: 'works' },
     rig:          { cost: [0, 5, 0, 0, 0], hp: 8, kind: 'works' },
     factory:      { cost: [0, 7, 4, 0, 0], hp: 12, kind: 'works', uses: [0, 1, 1, 0, 0], makes: 3 },
@@ -294,6 +295,9 @@
   const work = (k) => { k.shots--; k.mp = 0; };
   A.touches = (G, ship, s) => (s.v !== undefined ? corners(G, ship).includes(s.v) : G.edges[ship.e].t.includes(s.tile));
 
+  /** Is this too close to another of p's harbors for a new one? Packed together they are too hard to beat. */
+  A.crowded = (st, p, tile) => A.harbors(st, p).some((w) => A.tileDist(A.G(st), w.tile, tile) <= A.STRUCTS.harbor.gap);
+
   /** Places that can be built on: beside a harbor, or beside a Skiff or Engineer.
    *  These can also turn one of your own buildings into another. */
   A.sites = function (st, p, type) {
@@ -308,7 +312,7 @@
     }
     if (type === 'locks') return [...verts].filter((v) => A.fits(G, type, v) && !A.locksAt(st, v));
     for (const t of tiles) {
-      if (!A.fits(G, type, t)) continue;
+      if (!A.fits(G, type, t) || (type === 'harbor' && A.crowded(st, p, t))) continue;
       const old = A.buildingAt(st, t);
       if (!old || (old.p === p && old.type !== type && old.type !== 'harbor' && crews(st, p, old, type).length)) out.push(t);
     }

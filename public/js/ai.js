@@ -214,8 +214,7 @@
       return (fed ? c.W.conc : 3) - n * c.W.concs - near(4) * 3 - away * 0.7;
     }
     if (type === 'harbor') {
-      // A long row of harbors would be hard to beat, and no fun at all.
-      if (c.harbors.length >= 4 || c.harbors.some((w) => A.tileDist(c.G, w.tile, at) < 3)) return 0;
+      if (A.crowded(c.st, c.p, at)) return 0;
       const room = c.G.tiles[at].n.filter((n) => n >= 0 && !A.buildingAt(c.st, n)).reduce((n, t) => n + Math.max(flowWorth(c, yieldAt(c, 'harvester', t)), flowWorth(c, yieldAt(c, 'rig', t))), 0);
       return c.W.harbor - c.harbors.length * c.W.harbors + Math.min(5, room * 0.5) + Math.min(3, away) - near(4) * 2.5 + (c.threat.length ? 2 : 0) - lost * 0.5;
     }
