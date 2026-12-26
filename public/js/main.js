@@ -223,6 +223,7 @@
   function enter(st, link) {
     S.token++;
     shut();
+    if (link) link.rev = revOf(link.id);
     S.st = st; S.link = link; S.replay = null; S.playing = true; S.undo = []; S.ai = A.ai.memory(); S.mode = { k: 'none' }; S.busy = true;
     $('setup').hidden = $('langTitle').hidden = true; $('hud').hidden = false;
     R.speed = opts.fast ? 2.6 : 1;
@@ -418,8 +419,13 @@
    *   from      where in the log the actions played on this device begin
    *   made      the current link was made on this device, not received
    *   code      the link we were given, or once sent is true, the one to pass on
+   *   rev       the revision of the kept facts that this tab shows
    * The same facts are kept on the device per game, so a reload loses nothing
    * and an old link is noticed. The address bar always holds the current link.
+   *
+   * Phones open every link in a new tab, and a page cannot bring another tab to
+   * the front. So all tabs share the kept facts: whichever one is looked at
+   * catches up with the rest (follow), and one that is behind never saves.
    */
 
   const links = () => store.get('rounds') || {};
@@ -441,6 +447,9 @@
     return L;
   }
 
+  /** How many times the kept facts have changed, by this tab or another. */
+  const revOf = (id) => (links()[id] || {}).rev || 0;
+
   /** Make a new link for where the game stands now. */
   function stamp(sent) {
     const L = S.link, st = S.st;
@@ -451,19 +460,48 @@
   }
 
   function keepLink() {
-    const L = S.link, st = S.replay ? S.replay.final : S.st, all = links(), tag = ({ name, color }) => ({ name, color });
-    all[L.id] = {
+    const L = S.link, st = S.replay ? S.replay.final : S.st, all = links(), had = all[L.id], tag = ({ name, color }) => ({ name, color });
+    if (had && (had.rev || 0) !== L.rev) return void setTimeout(follow);
+    const rec = {
       code: L.code, seq: L.seq, me: L.me, sent: L.sent, shared: !!L.shared, made: !!L.made, mine: L.log.slice(L.from), back: L.back || null, as: L.me < 0 ? null : tagOf(st.players[L.me]), at: Date.now(),
-      round: st.round, over: st.winner >= 0, turn: tag(st.players[st.cur]), who: st.players.filter((p) => p.kind === 'human').map(tag),
+      round: st.round, over: st.winner >= 0, ai: st.players[st.cur].kind === 'ai', turn: tag(st.players[st.cur]), who: st.players.filter((p) => p.kind === 'human').map(tag),
     };
+    // Tabs answer each other's changes, so saving the same thing twice must not be one.
+    if (had && JSON.stringify({ ...had, at: 0, rev: 0 }) === JSON.stringify({ ...rec, at: 0, rev: 0 })) return;
+    all[L.id] = { ...rec, rev: L.rev + 1 };
     const old = Object.keys(all).sort((a, b) => all[b].at - all[a].at).slice(12);
     old.forEach((id) => delete all[id]);
     store.set('rounds', all);
+    L.rev = revOf(L.id);   // still 0 where nothing can be stored
   }
-  function dropLink(id) { const all = links(); delete all[id]; store.set('rounds', all); }
+  function dropLink(id) {
+    const all = links();
+    delete all[id];
+    store.set('rounds', all);
+    store.set('gone', [id, ...(store.get('gone') || [])].slice(0, 12));
+  }
+
+  /** Another tab may have gone on with this game: show what it shows.
+   *  live: this tab is on screen next to the one being played in. */
+  function follow(live) {
+    if (document.hidden) return;   // it will be done when somebody looks
+    const L = S.link;
+    if (!S.playing) {
+      // Only if the list changed: a button must not be replaced while it is being pressed.
+      if (JSON.stringify(links()) !== S.listed && !/^(INPUT|SELECT)$/.test(document.activeElement.tagName)) drawSetup();
+      return;
+    }
+    if (!L) return;
+    const rec = links()[L.id];
+    if (!rec) { if (L.rev && S.st.winner < 0 && (store.get('gone') || []).some((id) => +id === L.id)) quit(); return; }
+    // The other tab is playing the computer's turn, and will save again.
+    if ((rec.rev || 0) === L.rev || (live && rec.ai && !rec.over)) return;
+    if (rec.seq === L.seq) openRecord(rec); else openLink(rec.code);
+  }
 
   function gameList() {
     const all = links(), ids = Object.keys(all).sort((a, b) => all[b].at - all[a].at);
+    S.listed = JSON.stringify(all);
     if (!canLink || !ids.length) return '';
     return `<div class="games"><span class="lab">${T('myLinks')}</span>${ids.map((id) => {
       const g = all[id], state = g.over ? T('overTitle') : g.sent ? T('waiting', { name: esc(calledIn(g.turn)) }) : T('yours');
@@ -539,6 +577,7 @@
     if (me < 0 && said && said.id === g.id && said.seq === seq) me = said.p;
     enter(copyOf(g.base), { id: g.id, me, base: g.base, log: g.log, from: g.log.length, code: code.replaceAll('.', ''), seq, sent: !over && me !== cur, shared: over || me !== cur });
     S.replay = { final: st, skip: false };
+    if (rec) save();   // so that older tabs know at once
     refresh();
     turnCard(g.changed);
   }
@@ -1179,7 +1218,21 @@
   R.init(map);
   setLang(opts.lang);
   preview();
-  const fromAddress = () => { const code = location.hash.slice(1); if (canLink && code) openLink(code); };
+  // Tabs with the same game. Those left behind close themselves where the browser
+  // lets them (only if nothing else was ever open in them), or else catch up later.
+  const tabs = canLink && globalThis.BroadcastChannel && new BroadcastChannel('archipeligo');
+  const fromAddress = () => {
+    const code = location.hash.slice(1);
+    if (!canLink || !code) return;
+    openLink(code);
+    if (tabs && S.link) tabs.postMessage({ id: S.link.id, at: Date.now() });
+  };
+  if (tabs) tabs.onmessage = ({ data }) => {
+    // A sleeping tab may get this much later, just as somebody returns to it.
+    if (document.hidden && S.link && S.link.id === data.id && links()[data.id] && Date.now() - data.at < 3000) window.close();
+  };
+  addEventListener('storage', (ev) => { if (ev.key === 'archipeligo.rounds') follow(true); });
+  for (const n of ['visibilitychange', 'focus', 'pageshow']) (n === 'visibilitychange' ? document : window).addEventListener(n, () => follow());
   addEventListener('hashchange', fromAddress);
   fromAddress();
   A.debug = { S, act, tap };

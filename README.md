@@ -42,6 +42,7 @@ There is no server. A link carries the game as it stood when the next player las
 - Shared links have a dot after every 100 characters. Without them, Apple's Messages cuts a link in two when more than 301 letters and digits come in a row. The dots are dropped when a link is opened.
 - Only the seed of the map is sent, so the map generator must give the same result in every browser. A test guards this.
 - After a change to costs or stats, games in progress carry on; moves that are no longer legal are left out of the replay.
+- Phones open every link in a new tab, and a page cannot bring another tab to the front. So the tabs of one browser keep each other up to date through `localStorage` (`follow` in `main.js`): whichever tab somebody goes back to shows the game as it stands. A left-behind tab closes itself where the browser allows it.
 - After a change to the map generator, or to the layout in `link.js` (change the `FORMAT` letter when you do that), old links stop opening unless `link.js` can still read the old layout, as it does for links that start with `b`.
 - Links that start with `a` belong to the first edition and are sent on to `public/v1/`. That folder keeps its saves under `archipeligo.save` and `archipeligo.links`; the current game uses `archipeligo.game` and `archipeligo.rounds`. Once nobody has an old game left, the folder can go, along with the lines in `main.js` that point to it.
 
