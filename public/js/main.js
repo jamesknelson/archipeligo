@@ -63,21 +63,33 @@
     S.globe.focus({ preventScroll: true });
     S.globe = null;
   }
+  /** Change a player's name, colour or language, wherever a copy of the game is kept. */
+  function describeMe(p, as) {
+    const L = S.link, put = (st) => {
+      const free = !st.players.some((q, i) => i !== p && q.color === as.color), { color, ...rest } = as;
+      Object.assign(st.players[p], rest, color !== undefined && free ? { color } : {});
+    };
+    put(S.st);
+    if (S.replay) put(S.replay.final);
+    // Undo must not bring the old ones back.
+    const redo = (j) => { const o = JSON.parse(j); put(o); return JSON.stringify(o); };
+    S.undo = S.undo.map(redo); if (S.kept) S.kept = S.kept.map(redo);
+    if (S.replay && S.replay.undo) S.replay.undo = S.replay.undo.map(redo);
+    if (L) {
+      put(L.base);
+      store.set('tongue', { id: L.id, p, seq: L.seq, as: tagOf((S.replay ? S.replay.final : S.st).players[p]) });
+      // A link made for where the game stands now has to carry the change.
+      if (!S.replay && (L.sent || S.st.winner >= 0)) { L.code = A.link.pack(L, S.st); setHash(L.code); }
+    }
+    // Until the replay is over this turn has not been seen, so it is not on the list yet.
+    if (!S.replay || S.replay.undo) save();
+  }
+  const tagOf = ({ name, color, lang }) => ({ name, color, lang });
   function chooseLang(lang) {
     if (S.playing) {
-      // In a game this belongs to the player looking at the screen.
-      S.st.players[S.viewer].lang = lang;
-      // Undo must not bring the old language back.
-      S.undo = S.undo.map((j) => { const o = JSON.parse(j); o.players[S.viewer].lang = lang; return JSON.stringify(o); });
-      if (S.replay) S.replay.final.players[S.viewer].lang = lang;
-      if (S.link) {
-        const L = S.link;
-        store.set('tongue', { id: L.id, p: S.viewer, lang });
-        // A link made for where the game stands now has to carry the change.
-        if (!S.replay && (L.sent || S.st.winner >= 0)) { L.code = A.link.pack(L, S.st); setHash(L.code); }
-      }
-      // Until the replay is over this turn has not been seen, so it is not on the list yet.
-      if (!S.replay) save();
+      // In a game this belongs to the player looking at the screen. Somebody who
+      // has not said who they are only sets it for themselves.
+      if (S.viewer >= 0) describeMe(S.viewer, { lang }); else { opts.lang = lang; saveOpts(); }
     } else {
       // Seats that still match the old interface language follow along.
       for (const s of cfg.seats) if (s.lang === opts.lang) s.lang = lang;
@@ -195,12 +207,15 @@
   /** Played by a person holding this device? */
   const isHere = (p) => S.st.players[p].kind === 'human' && (!S.link || S.link.me === p);
   const isMine = () => isHere(S.st.cur);
+  /** Whose stores and colours to show. */
+  const seat = () => (S.viewer < 0 ? S.st.cur : S.viewer);
   const turnOpen = () => S.playing && !S.busy && S.st.winner < 0 && isMine();
   const myTurn = () => turnOpen() && !S.dialog;
 
+  /** p is -1 for somebody who has only come to watch. */
   function view(p) {
     S.viewer = p;
-    const lang = S.st.players[p].lang;
+    const lang = p < 0 ? opts.lang : S.st.players[p].lang;
     if (lang !== A.lang) setLang(lang);
   }
 
@@ -216,7 +231,7 @@
     refresh();
     layout();
     R.fit(false);
-    R.home(S.viewer);
+    R.home(seat());
     return S.token;
   }
 
@@ -389,10 +404,11 @@
   }
 
   /* ---------- games by link ----------
-   * S.link = { id, me, base, log, from, code, seq, sent, shared, back }
+   * S.link = { id, me, base, log, from, code, seq, sent, shared, made, back }
    *   me        the seat played on this device
    *   base, log the game when the next player last saw it, and every action since
    *   from      where in the log the actions played on this device begin
+   *   made      the current link was made on this device, not received
    *   code      the link we were given, or once sent is true, the one to pass on
    * The same facts are kept on the device per game, so a reload loses nothing
    * and an old link is noticed. The address bar always holds the current link.
@@ -401,14 +417,14 @@
   const links = () => store.get('rounds') || {};
   const copyOf = (o) => JSON.parse(JSON.stringify(o));
   const calledIn = (p) => p.name || T('color' + p.color);
-  const setHash = (code) => { if (canLink) try { history.replaceState(null, '', code ? '#' + code : location.pathname + location.search); } catch { /* not allowed here */ } };
+  const setHash = (code) => { if (canLink) try { history.replaceState(null, '', code ? '#' + A.link.airy(code) : location.pathname + location.search); } catch { /* not allowed here */ } };
   /** Who the link is for: the next player, or at the end somebody who has not seen it. */
   const receiver = () => { const st = S.st; return (st.winner >= 0 && st.players.find((p, i) => p.kind === 'human' && i !== S.link.me)) || st.players[st.cur]; };
   /** The link to share. It goes by way of a page whose preview says whose turn it is. */
   function address() {
-    const st = S.st, home = location.href.split(/[?#]/)[0], code = '#' + S.link.code;
+    const st = S.st, home = location.href.split(/[?#]/)[0], code = '#' + A.link.airy(S.link.code);
     if (!/^http/.test(home)) return home + code;   // opened as a file: folders have no pages there
-    return new URL('turn/' + A.link.page({ over: st.winner >= 0, n: st.cur + 1, color: st.players[st.cur].color, lang: receiver().lang }) + '/', home).href + code;
+    return new URL('turn/' + A.link.page({ over: st.winner >= 0, n: st.cur + 1, color: st.players[st.cur].color, lang: receiver().lang, join: A.link.invites(st) }) + '/', home).href + code;
   }
 
   function newLink(st) {
@@ -421,7 +437,7 @@
   function stamp(sent) {
     const L = S.link, st = S.st;
     if (st.winner < 0) Object.assign(L, A.link.trim(L.base, L.log, st.cur));
-    Object.assign(L, { from: L.log.length, code: A.link.pack(L, st), seq: A.link.seq(st), sent, shared: false });
+    Object.assign(L, { from: L.log.length, code: A.link.pack(L, st), seq: A.link.seq(st), sent, shared: false, made: sent });
     save();
     setHash(L.code);
   }
@@ -429,7 +445,7 @@
   function keepLink() {
     const L = S.link, st = S.replay ? S.replay.final : S.st, all = links(), tag = ({ name, color }) => ({ name, color });
     all[L.id] = {
-      code: L.code, seq: L.seq, me: L.me, sent: L.sent, shared: !!L.shared, mine: L.log.slice(L.from), back: L.back || null, lang: st.players[L.me].lang, at: Date.now(),
+      code: L.code, seq: L.seq, me: L.me, sent: L.sent, shared: !!L.shared, made: !!L.made, mine: L.log.slice(L.from), back: L.back || null, as: L.me < 0 ? null : tagOf(st.players[L.me]), at: Date.now(),
       round: st.round, over: st.winner >= 0, turn: tag(st.players[st.cur]), who: st.players.filter((p) => p.kind === 'human').map(tag),
     };
     const old = Object.keys(all).sort((a, b) => all[b].at - all[a].at).slice(12);
@@ -459,7 +475,12 @@
     }
     const rec = links()[g.id], seq = A.link.seq(g.final);
     if (!rec || rec.seq < seq) arrive(code, g, rec);
-    else if (rec.seq === seq) openRecord(rec);
+    else if (rec.seq === seq) {
+      // Offer to show it again, unless a turn has been started here, or the link
+      // was made here and may still have to be sent.
+      const seen = g.final.winner < 0 && !rec.made && !rec.mine.length;
+      if (seen) arrive(code, g, rec); else openRecord(rec);
+    }
     else { notice('oldLink', T('oldNote', { n: rec.round }), 'latest'); S.act = () => openRecord(rec); }
   }
 
@@ -477,57 +498,134 @@
     try { g = A.link.unpack(rec.code); } catch (e) { return notice('badLink', T(e.why === 'version' ? 'verNote' : 'badNote')); }
     const st = g.final, log = [...g.log];
     for (const a of rec.mine) { try { A.apply(st, a); log.push(a); } catch (e) { console.error(e); break; } }
-    st.players[rec.me].lang = rec.lang;
-    begin(st, { id: g.id, me: rec.me, base: g.base, log, from: g.log.length, code: rec.code, seq: rec.seq, sent: rec.sent, shared: rec.shared, back: rec.back });
+    if (rec.me >= 0) for (const o of [g.base, st]) Object.assign(o.players[rec.me], rec.as || { lang: rec.lang });
+    begin(st, { id: g.id, me: rec.me, base: g.base, log, from: g.log.length, code: rec.code, seq: rec.seq, sent: rec.sent, shared: rec.shared, made: rec.made, back: rec.back });
   }
 
   /** Take back "end turn". */
   function resumeTurn() {
-    const L = S.link, kept = S.kept || [], lang = S.st.players[L.me].lang;
+    const L = S.link, kept = S.kept || [], as = tagOf(S.st.players[L.me]);
     if (!L.back) return;
     A.audio.sfx('tap');
-    openRecord({ ...L.back, me: L.me, lang, sent: false, shared: false, back: null });
-    S.undo = kept.map((j) => { const o = JSON.parse(j); o.players[L.me].lang = lang; return JSON.stringify(o); });
+    openRecord({ ...L.back, me: L.me, as, sent: false, shared: false, back: null });
+    S.undo = kept;
     S.kept = null;
     refresh();
   }
 
-  /** A turn we have not seen yet: say whose it is, then show what happened. */
+  /** A link was opened. Links go around in group chats, so this may be the player
+   *  whose turn it is, another player, or somebody just looking. */
   function arrive(code, g, rec) {
-    const st = g.final, over = st.winner >= 0, cur = st.cur, known = rec ? rec.me : -1;
-    const others = !over && known >= 0 && known !== cur;   // somebody else's turn, such as in a group chat
-    const loser = st.players.findIndex((p, i) => p.kind === 'human' && i !== st.winner);
-    const me = !over ? cur : known >= 0 ? known : Math.max(loser, 0);
-    const said = store.get('tongue');   // a language chosen here, maybe before the replay was watched
+    const st = g.final, cur = st.cur, over = st.winner >= 0, seq = A.link.seq(st), said = store.get('tongue');
+    let me = rec ? rec.me : -1;
     for (const o of [g.base, st]) {
-      if (rec) o.players[known].lang = rec.lang;
-      if (said && said.id === g.id) o.players[said.p].lang = said.lang;
+      const as = rec && me >= 0 && (rec.as || rec);
+      if (as && as.lang) o.players[me].lang = as.lang;
+      // Something chosen on this device before the replay was over.
+      if (said && said.id === g.id) {
+        const p = o.players[said.p], { name: called = p.name, color = p.color, lang } = said.as || said;
+        p.lang = lang;
+        if (said.seq === seq && !o.players.some((q) => q !== p && q.color === color)) Object.assign(p, { name: called, color });
+      }
     }
-    enter(copyOf(g.base), { id: g.id, me, base: g.base, log: g.log, from: g.log.length, code, seq: A.link.seq(st), sent: false });
+    if (me < 0 && said && said.id === g.id && said.seq === seq) me = said.p;
+    enter(copyOf(g.base), { id: g.id, me, base: g.base, log: g.log, from: g.log.length, code: code.replaceAll('.', ''), seq, sent: !over && me !== cur, shared: over || me !== cur });
     S.replay = { final: st, skip: false };
-    if (others) view(known);
     refresh();
+    turnCard(g.changed);
+  }
+
+  function play(skip) { S.replay.skip = skip; shut(); replay(); }
+
+  /** Whose turn it is, and what the person holding this device can do about it. */
+  function turnCard(changed) {
+    const L = S.link, st = S.replay.final, cur = st.cur, over = st.winner >= 0, invite = A.link.invites(st);
     open((c) => {
-      const who = over ? me : cur, n = { name: name(who) }, btn = (what, word, go) => `<button class="btn ${go ? 'go' : ''}" data-do="${what}">${T(word, n)}</button>`;
+      const mine = !over && L.me === cur, n = { name: name(cur) }, btn = (what, word, go) => `<button class="btn ${go ? 'go' : ''}" data-do="${what}">${T(word, n)}</button>`;
       c.className = 'mid';
-      c.innerHTML = `<img class="big" src="${A.thumb('emblem', 0, st.players[who].color, 104)}" alt=""><h2>${T(over ? 'overTitle' : others ? 'theirTurn' : 'yourTurn', n)}</h2>
-        <p>${T('round', { n: st.round })}${over ? '' : ' · ' + T('portCount', { n: A.harbors(st, who).length })}</p>
-        ${others ? `<p>${T('otherNote', { name: name(known) })}</p>` : ''}${g.changed ? `<p class="fuss">${T('changed')}</p>` : ''}
-        <div class="stack">${others ? btn('look', 'justWatch', true) + btn('watch', 'playAs') : !g.log.length ? btn('skip', 'ready', true) : btn('watch', 'watch', true) + (over ? '' : btn('skip', 'toTurn'))}</div>`;
+      c.innerHTML = `<img class="big" src="${A.thumb('emblem', 0, S.st.players[over ? st.winner : cur].color, 104)}" alt=""><h2>${T(over ? 'overTitle' : invite && !mine ? 'invited' : 'yourTurn', n)}</h2>
+        <p>${invite && !mine ? T('inviteNote') : T('round', { n: st.round }) + (over ? '' : ' · ' + T('portCount', { n: A.harbors(st, cur).length }))}</p>
+        ${!over && !mine && L.me >= 0 ? `<p>${T('otherNote', { name: name(L.me) })}</p>` : ''}${changed ? `<p class="fuss">${T('changed')}</p>` : ''}
+        <div class="stack">${over ? btn('watch', 'watch', true)
+          : mine ? (L.log.length ? btn('watch', 'watch', true) + btn('skip', 'toTurn') : btn('skip', 'ready', true))
+          : L.me < 0 ? btn('me', 'itsMe', true) + btn('watch', 'watch') + (invite ? btn('help', 'howto') : '')
+          : btn('watch', 'watch', true) + btn('me', 'playAs')}</div>`;
     }, { locked: true });
     S.act = (d) => {
-      if (d.do === 'look') { S.link.me = known; S.link.sent = true; }
-      view(S.link.me);
-      S.replay.skip = d.do === 'skip';
-      shut();
-      replay();
+      if (d.do === 'watch' || d.do === 'skip') play(d.do === 'skip');
+      if (d.do === 'help') help(() => turnCard(changed));
+      // On a device that already plays somebody else there is no need to introduce them again.
+      if (d.do === 'me') { if (L.me < 0 || invite) joinCard(changed); else { sitDown(); turnCard(changed); } }
     };
+  }
+
+  /** From here on this device plays whoever's turn it is. */
+  function sitDown() {
+    const L = S.link;
+    L.me = S.replay.final.cur; L.sent = L.shared = false;
+    view(L.me);
+    refresh();
+  }
+
+  function joinCard(changed) {
+    const L = S.link, cur = S.replay.final.cur, pick = tagOf(S.replay.final.players[cur]);
+    pick.name = pick.name || (L.me < 0 && opts.name) || '';
+    whoForm(cur, pick, 'joinTitle', () => `${L.log.length ? `<button class="btn go" data-do="watch">${T('watch')}</button>` : ''}<button class="btn ${L.log.length ? '' : 'go'}" data-do="skip">${T('toTurn')}</button><button class="btn" data-do="back">${T('notMe')}</button>`, (d) => {
+      if (d.do === 'back') return turnCard(changed);
+      const lang = L.me < 0 ? A.lang : pick.lang;
+      if (pick.name) { opts.name = pick.name; saveOpts(); }
+      describeMe(cur, { ...pick, lang });
+      sitDown();
+      play(d.do === 'skip');
+    });
+  }
+
+  /** Later on, from the menu. */
+  function whoAmI() {
+    const pick = tagOf(S.st.players[S.link.me]);
+    whoForm(S.link.me, pick, 'whoTitle', () => `<button class="btn go" data-do="done">${T('done')}</button>`, () => {
+      if (pick.name) { opts.name = pick.name; saveOpts(); }
+      describeMe(S.link.me, { name: pick.name, color: pick.color });
+      R.sync(S.st);
+      shut();
+    });
+  }
+
+  /** Name and colour of player p. "pick" is filled in as they choose. */
+  function whoForm(p, pick, title, buttons, then) {
+    const others = S.st.players.filter((q, i) => i !== p);
+    open((c) => {
+      c.className = 'mid who';
+      c.innerHTML = `<img class="big" src="${A.thumb('emblem', 0, pick.color, 104)}" alt=""><h2>${T(title)}</h2>
+        <label for="myName">${T('name')}</label><input id="myName" maxlength="14" autocomplete="off" placeholder="${T('color' + pick.color)}" value="${esc(pick.name)}">
+        <div class="lab" id="myColor">${T('colorL')}</div><div class="swatches" role="group" aria-labelledby="myColor">${A.COLORS.map((_, i) => { const gone = others.some((q) => q.color === i), word = T('color' + i); return `<button data-color="${i}" aria-pressed="${i === pick.color}" aria-label="${gone ? T('taken', { color: word }) : word}" ${gone ? 'disabled' : ''}><img src="${A.thumb('emblem', 0, i, 58)}" alt=""></button>`; }).join('')}</div>
+        <div class="stack">${buttons()}</div>`;
+      $('myName').oninput = (ev) => { pick.name = ev.target.value; };
+      $('myName').onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') ev.target.blur(); };
+    }, { locked: true });
+    S.act = (d) => {
+      if (d.color) { pick.color = +d.color; S.dialog(); $('card').querySelector('[aria-pressed=true]').focus({ preventScroll: true }); } else if (d.do) { pick.name = pick.name.trim(); then(d); }
+    };
+  }
+
+  /** Show once more what the link showed, then come back to where things stand. */
+  const canRewatch = () => !!(S.link && S.link.from && !S.replay && !S.busy);
+  function rewatch() {
+    if (!canRewatch()) return;
+    S.replay = { final: S.st, skip: false, undo: S.undo };
+    S.st = copyOf(S.link.base);
+    S.busy = true; S.mode = { k: 'none' };
+    shut();
+    R.sync(S.st);
+    refresh();
+    replay();
   }
 
   async function replay() {
     const tok = S.token;
     if (!opts.fast) R.speed = 1.4;
-    for (const action of S.link.log) {
+    // What was played on this device since is not part of it.
+    for (const action of S.link.log.slice(0, S.link.from)) {
       if (S.replay.skip) break;
       await new Promise((ok) => setTimeout(ok, 120));
       if (tok !== S.token) return;
@@ -535,15 +633,15 @@
       await show(A.apply(S.st, action), tok);
       if (tok !== S.token) return;
     }
-    const { final, skip } = S.replay;
+    const { final, skip, undo: before = [] } = S.replay;
     R.speed = opts.fast ? 2.6 : 1;
-    S.st = final; S.replay = null; S.undo = []; S.mode = { k: 'none' };
+    S.st = final; S.replay = null; S.undo = before; S.mode = { k: 'none' };
     R.sync(S.st);
     save();
     setHash(S.link.code);
     S.busy = false;
     refresh();
-    if (S.st.winner >= 0) { if (!S.dialog) victory(S.st.winner); } else if (skip) { if (isMine()) greet(S.st.cur); R.home(S.viewer); }
+    if (S.st.winner >= 0) { if (!S.dialog) victory(S.st.winner); } else if (skip) { if (isMine()) greet(S.st.cur); R.home(seat()); }
   }
   function skipReplay() { S.replay.skip = true; R.speed = 40; }
 
@@ -551,7 +649,7 @@
   function linkMessage() {
     const st = S.st, mine = A.lang;
     A.lang = receiver().lang;
-    const text = st.winner >= 0 ? T('linkOver') : T('linkText', { name: plainName(st.cur) });
+    const text = st.winner >= 0 ? T('linkOver') : T(A.link.invites(st) ? 'linkInvite' : 'linkText', { name: plainName(st.cur) });
     A.lang = mine;
     return text;
   }
@@ -581,6 +679,13 @@
   const sendButtons = () => `${navigator.share ? `<button class="btn go" data-do="send">${T('send')}</button>` : ''}<button class="btn ${navigator.share ? '' : 'go'}" data-do="copy">${T(S.copied === 'yes' ? 'copied' : 'copy')}</button>${S.copied === 'no' ? `<input class="url" readonly value="${esc(address())}" aria-label="${T('copy')}" onfocus="this.select()">` : ''}`;
   const sending = (d) => { if (d.do === 'send') sendLink(); if (d.do === 'copy') copyLink(); };
 
+  /** Play the turn this device was waiting for. */
+  function takeOver() {
+    const L = S.link, first = L.me < 0 || A.link.invites(S.st), g = A.link.unpack(L.code);
+    arrive(L.code, g, { me: L.me, as: L.me < 0 ? null : tagOf(S.st.players[L.me]) });
+    if (first) joinCard(g.changed); else { sitDown(); turnCard(g.changed); }
+  }
+
   /** again: the link was made earlier, so this may be the wrong person, or a shared device. */
   function passDialog(again) {
     const p = S.st.cur;
@@ -588,13 +693,14 @@
     open((c) => {
       const n = { name: name(p) };
       c.className = 'mid';
-      c.innerHTML = `<img class="big" src="${A.thumb('emblem', 0, S.st.players[p].color, 104)}" alt=""><h2>${T(again ? 'waiting' : 'sendTo', n)}</h2><p>${T('sendNote', n)}</p>
-        <div class="stack">${sendButtons()}${again ? `<button class="btn" data-do="here">${T('playAs', n)}</button>` : ''}${S.link.back ? `<button class="btn" data-do="back">${T('goBack')}</button>` : ''}<button class="btn" data-do="close">${T('look')}</button></div>`;
+      c.innerHTML = `<img class="big" src="${A.thumb('emblem', 0, S.st.players[p].color, 104)}" alt=""><h2>${T(again ? 'yourTurn' : 'sendTo', n)}</h2><p>${T('sendNote', n)}</p>
+        <div class="stack">${sendButtons()}${again && canRewatch() ? `<button class="btn" data-do="rewatch">${T('watchAgain')}</button>` : ''}${again ? `<button class="btn" data-do="here">${T(S.link.me < 0 ? 'itsMe' : 'playAs', n)}</button>` : ''}${S.link.back ? `<button class="btn" data-do="back">${T('goBack')}</button>` : ''}<button class="btn" data-do="close">${T('look')}</button></div>`;
     });
     S.act = (d) => {
       sending(d);
       if (d.do === 'back') resumeTurn();
-      if (d.do === 'here') arrive(S.link.code, A.link.unpack(S.link.code));
+      if (d.do === 'rewatch') rewatch();
+      if (d.do === 'here') takeOver();
     };
   }
 
@@ -604,7 +710,7 @@
 
   function refresh() {
     if (!S.playing) return;
-    const st = S.st, me = S.viewer, P = st.players[me], mine = turnOpen(), m = S.mode, col = A.COLORS[P.color];
+    const st = S.st, me = seat(), P = st.players[me], mine = turnOpen(), m = S.mode, col = A.COLORS[P.color];
     document.documentElement.style.setProperty('--me', col.main);
     document.documentElement.style.setProperty('--me-light', col.light);
 
@@ -629,7 +735,7 @@
 
     // Map highlights.
     const ui = R.ui;
-    Object.assign(ui, { viewer: me, selected: 0, moves: [], berths: [], tiles: [], verts: [], targets: [], blocked: [], aim: 0, color: P.color, hover: null });
+    Object.assign(ui, { viewer: S.viewer, selected: 0, moves: [], berths: [], tiles: [], verts: [], targets: [], blocked: [], aim: 0, color: P.color, hover: null });
     ui.ready = new Set(waiting.map((s) => s.id));
     if (m.k === 'info') ui.selected = m.id;
     if (mine && m.k === 'ship') {
@@ -649,14 +755,15 @@
   }
 
   function drawPanel() {
-    const st = S.st, m = S.mode, el = $('panel'), P = st.players[S.viewer];
+    const st = S.st, m = S.mode, el = $('panel'), P = st.players[seat()];
     const scroll = el.querySelector('.cards')?.scrollLeft || 0;
     const inc = () => A.income(st, st.cur)[0] - A.appetite(st, st.cur);
     let html = '';
+    const again = canRewatch() ? `<button class="btn small" data-do="rewatch">${T('watchAgain')}</button>` : '';
     if (S.replay) html = `<div class="sheet unit"><h3>${T('playing', { name: name(st.cur) })}</h3><button class="btn go" data-do="skip">${T('skip')}</button></div>`;
     else if (st.winner >= 0) html = `<div class="sheet unit"><h3>${T('wins', { name: name(st.winner) })}</h3><button class="btn go" data-do="again">${T('again')}</button></div>`;
     else if (isAI()) html = `<div class="sheet line">${T('thinking', { name: name(st.cur) })}</div>`;
-    else if (!isMine()) html = `<div class="sheet unit"><h3>${T('waiting', { name: name(st.cur) })}</h3><button class="btn" data-do="send">${T('send')}</button></div>`;
+    else if (!isMine()) html = `<div class="sheet unit"><h3>${T('waiting', { name: name(st.cur) })}</h3>${again}<button class="btn small" data-do="send">${T('send')}</button></div>`;
     else if (m.k === 'build' || m.k === 'launch') {
       const all = m.k === 'build' ? A.STRUCTS : A.SHIPS;
       const cards = Object.keys(all).map((type) => `<button data-type="${type}" class="${m.type === type ? 'on' : ''} ${A.canPay(st, st.cur, all[type].cost) ? '' : 'dear'}"><img src="${A.thumb(m.k === 'build' ? 'struct' : 'ship', type, P.color)}" alt="">${T(type)}${priceTag(all[type].cost, P.res)}</button>`).join('');
@@ -674,7 +781,8 @@
       const any = t.res.some(Boolean), key = t.mount ? 't_mount' : t.res[1] ? (t.land ? 't_city' : 't_sunk') : t.land ? 't_land' : 't_sea';
       const wants = ['harvester', 'rig', 'concentrator'].filter((k) => A.fits(A.G(st), k, t.i)).map((k) => T(k));
       html = `<div class="sheet"><div class="tile"><h3>${T(key)}</h3>${t.res.map((n, r) => (n ? `<span class="amt">${resImg(r)}${T(A.RES[r])} ${n}</span>` : '')).join('')}</div><p>${t.mount ? T('t_mountNote') : any ? T('t_uses', { list: wants.join(T('listSep')) }) : T(t.land ? 't_free' : 't_none')}</p></div>`;
-    } else if (A.income(st, S.viewer)[0] - A.appetite(st, S.viewer) + P.res[0] < 0 && !S.busy) html = `<div class="sheet line warn">${T('lowKelp')}</div>`;
+    } else if (A.income(st, seat())[0] - A.appetite(st, seat()) + P.res[0] < 0 && !S.busy) html = `<div class="sheet line warn">${T('lowKelp')}</div>`;
+    else if (again && S.link.log.length === S.link.from) html = `<div class="sheet unit"><h3>${T('yourTurn', { name: name(st.cur) })}</h3>${again}</div>`;
     else if (st.round === 1 && !S.busy) html = `<div class="sheet line">${T('hint')}</div>`;
     el.innerHTML = html;
     const cards = el.querySelector('.cards');
@@ -789,6 +897,7 @@
     const b = ev.target.closest('button');
     if (b && b.dataset.do === 'again') return quit();
     if (b && b.dataset.do === 'skip' && S.replay) return skipReplay();
+    if (b && b.dataset.do === 'rewatch') { A.audio.sfx('tap'); return rewatch(); }
     if (b && b.dataset.do === 'send' && !S.busy) { A.audio.sfx('tap'); return passDialog(true); }
     if (!b || !myTurn()) return;
     if (b.dataset.type) { A.audio.sfx('tap'); setMode({ k: S.mode.k, type: b.dataset.type }); }
@@ -940,6 +1049,7 @@
   });
 
   function menu() {
+    const myTurnOpen = turnOpen();
     open((c) => {
       const seg = (key, a, b, val) => `<div class="seg"><button data-opt="${key}" data-val="${a[0]}" class="${val === a[0] ? 'on' : ''}">${T(a[1])}</button><button data-opt="${key}" data-val="${b[0]}" class="${val === b[0] ? 'on' : ''}">${T(b[1])}</button></div>`;
       c.innerHTML = `<h2>${T('menu')}</h2>
@@ -947,7 +1057,7 @@
         <div class="row"><span class="lab">${T('sound')}</span>${seg('sfx', ['1', 'on'], ['', 'offS'], opts.sfx ? '1' : '')}</div>
         <div class="row"><span class="lab">${T('speed')}</span>${seg('fast', ['', 'slow'], ['1', 'fast'], opts.fast ? '1' : '')}</div>
         <p style="color:var(--soft)">${T('saved')}</p>
-        <div class="stack"><button class="btn" data-do="help">${T('howto')}</button><button class="btn" data-do="fit">${T('fit')}</button><button class="btn" data-do="quit">${T('quit')}</button><button class="btn go" data-do="close">${T('close')}</button></div>`;
+        <div class="stack">${canRewatch() ? `<button class="btn" data-do="rewatch">${T('watch')}</button>` : ''}${S.link && myTurnOpen ? `<button class="btn" data-do="who">${T('whoTitle')}</button>` : ''}<button class="btn" data-do="help">${T('howto')}</button><button class="btn" data-do="fit">${T('fit')}</button><button class="btn" data-do="quit">${T('quit')}</button><button class="btn go" data-do="close">${T('close')}</button></div>`;
     });
     S.act = (d) => {
       if (d.opt) {
@@ -956,12 +1066,14 @@
         S.dialog();
       }
       if (d.do === 'help') help();
+      if (d.do === 'rewatch') rewatch();
+      if (d.do === 'who') whoAmI();
       if (d.do === 'fit') { shut(); R.fit(true); }
       if (d.do === 'quit') quit();
     };
   }
 
-  function help() {
+  function help(then = null) {
     open((c) => {
       c.className = 'wide help';
       const item = (kind, type, meta) => `<div class="item"><img class="pic" src="${A.thumb(kind, type, 0, 58)}" alt=""><div><b>${T(type)}</b>${priceTag((kind === 'ship' ? A.SHIPS : A.STRUCTS)[type].cost)}<div class="meta">${meta.filter(Boolean).map((m) => `<span>${m}</span>`).join('')}</div><p>${describe(type)}</p></div></div>`;
@@ -986,7 +1098,7 @@
         <h3>${T('h_link')}</h3><p>${T('h_link1')}</p><p>${T('h_link2')}</p>
         <h3>${T('h_keys')}</h3><p>${T('h_keys1')}</p>
         <button class="btn go closer" data-do="close">${T('close')}</button>`;
-    });
+    }, { onClose: then });
   }
 
   function victory(p) {
@@ -1001,9 +1113,9 @@
         <table style="margin-top:12px"><tr><th></th><th>${T('portsH')}</th><th>${T('sunk')}</th><th>${T('lost')}</th></tr>
         ${st.players.map((q, i) => ({ q, i, n: A.harbors(st, i).length })).sort((a, b) => (b.i === p) - (a.i === p) || b.n - a.n).map(({ q, i, n }) => `<tr><td><img src="${A.thumb('emblem', 0, q.color)}" alt="" style="width:26px;height:26px;vertical-align:middle"> ${name(i)}</td><td>${n}</td><td>${q.kills}</td><td>${q.lost}</td></tr>`).join('')}</table>
         ${tell ? `<p style="margin-top:12px">${T('endNote')}</p>` : ''}
-        <div class="stack">${tell ? sendButtons() : ''}<button class="btn ${tell ? '' : 'go'}" data-do="again">${T('again')}</button><button class="btn" data-do="close">${T('look')}</button></div>`;
+        <div class="stack">${tell ? sendButtons() : ''}${canRewatch() ? `<button class="btn" data-do="rewatch">${T('watchAgain')}</button>` : ''}<button class="btn ${tell ? '' : 'go'}" data-do="again">${T('again')}</button><button class="btn" data-do="close">${T('look')}</button></div>`;
     }, { locked: true });
-    S.act = (d) => { sending(d); if (d.do === 'again') quit(); };
+    S.act = (d) => { sending(d); if (d.do === 'rewatch') rewatch(); if (d.do === 'again') quit(); };
   }
 
   function toast(text, ms) {

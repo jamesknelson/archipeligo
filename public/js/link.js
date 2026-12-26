@@ -9,6 +9,9 @@
  *
  * The first letter is the format: change it whenever the layout below changes.
  * The z is there because some apps drop a "-" or "_" from the end of a link.
+ * When shared, a dot goes in after every 100 characters (A.link.airy): Apple's
+ * Messages cuts a link in two if more than 301 letters and digits come in a row.
+ * The dots mean nothing and are dropped on the way in.
  */
 (function () {
   const A = globalThis.Archi;
@@ -173,7 +176,11 @@
     seq: (st) => st.round * st.players.length + st.cur + (st.winner >= 0 ? 0.5 : 0),
 
     /** The folder in turn/ whose preview says whose turn it is: see tools/turn-pages.js. */
-    page: ({ over, n, color, lang }) => (over ? 'over' : n + '-' + A.WORDS['color' + color][0].toLowerCase()) + '-' + lang,
+    page: ({ over, n, color, lang, join }) => (over ? 'over' : (join ? 'join-' : '') + n + '-' + A.WORDS['color' + color][0].toLowerCase()) + '-' + lang,
+
+    airy: (code) => code.match(/.{1,100}/g).join('.'),
+    /** In the first round, whoever is up next has only just been asked to play. */
+    invites: (st) => st.round === 1 && st.winner < 0,
 
     /** Drop everything player p has already seen: start from their last "end turn". */
     trim(base, log, p) {
@@ -189,8 +196,8 @@
 
     pack({ id, base, log }, final) {
       const w = writer(), G = A.G(base), st = copy(base), ids = bitsFor(base.nextId + log.length + 1);
-      // Names and languages can change during a turn.
-      st.players.forEach((p, i) => { p.name = final.players[i].name; p.lang = final.players[i].lang; });
+      // Names, languages and colours can change during a turn.
+      st.players.forEach((p, i) => { Object.assign(p, { name: final.players[i].name, lang: final.players[i].lang, color: final.players[i].color }); });
       w.put(id, 30);
       putState(w, st);
       w.num(log.length);
@@ -205,6 +212,7 @@
      *  differently. Moves that are no longer allowed are left out, so a game
      *  survives a change to the rules. */
     unpack(code) {
+      code = code.replaceAll('.', '');
       if (code[0] !== FORMAT) fail(/^[ac-y][\w-]{40,}z$/.test(code) ? 'version' : 'broken');
       ok(/^[\w-]{8,}$/.test(code) && code.at(-1) === LAST);
       const body = code.slice(4, -1);

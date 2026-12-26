@@ -16,11 +16,10 @@ test('preview pages are up to date', () => {
   }
 });
 
-test('every player in every mix of seats has a page', () => {
+test('every player has a page in every colour, for their turn and their invitation', () => {
   const all = pages();
-  for (let mix = 0; mix < 16; mix++) {
-    const seats = [0, 1, 2, 3].filter((i) => mix & (1 << i));
-    if (seats.length < 2) continue;
-    seats.forEach((color, i) => { for (const lang of ['en', 'ja']) assert(all[A.link.page({ n: i + 1, color, lang })].includes(lang === 'en' ? `Player ${i + 1}\u2019s turn` : `プレイヤー${i + 1}`)); });
+  for (const n of [1, 2, 3, 4]) for (const color of [0, 1, 2, 3]) for (const lang of ['en', 'ja']) {
+    assert(all[A.link.page({ n, color, lang })].includes(lang === 'en' ? `Player ${n}\u2019s turn` : `プレイヤー${n}`));
+    assert(all[A.link.page({ n, color, lang, join: true })].includes(lang === 'en' ? `Player ${n} has been invited` : '招待'));
   }
 });

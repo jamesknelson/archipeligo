@@ -459,10 +459,10 @@
       ctx.save(); ctx.translate(2, 6); ctx.rotate(s.ang); ctx.fillStyle = 'rgba(4,8,10,.45)'; ctx.beginPath(); ctx.ellipse(0, 0, 23 * k, 11 * k, 0, 0, TAU); ctx.fill(); ctx.restore();
       ctx.translate(0, bob * 1.3); ctx.rotate(s.ang + bob * 0.025); ctx.scale(k, k);
       if (s.low && !s.up) ctx.globalAlpha = 0.62;
-      A.drawShip(ctx, s.type, s.p, calm ? 0 : t + s.seed);
+      A.drawShip(ctx, s.type, st.players[s.p].color, calm ? 0 : t + s.seed);
       ctx.globalAlpha = 1;
       ctx.rotate(-s.ang);
-    } else { ctx.scale(k, k); A.drawStruct(ctx, s.type, s.p, calm ? 0 : t + s.seed, s); if (s.lvl) pips(s); }
+    } else { ctx.scale(k, k); A.drawStruct(ctx, s.type, st.players[s.p].color, calm ? 0 : t + s.seed, s); if (s.lvl) pips(s); }
     ctx.restore();
   }
 

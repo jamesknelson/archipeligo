@@ -38,6 +38,8 @@ To rebalance the game, edit the tables at the top of `public/js/rules.js`; the h
 There is no server. A link carries the game as it stood when the next player last played, plus every action since, so their screen can replay what they missed. It all sits after the `#`, which browsers never send to the host.
 
 - Shared links go through a page in `public/turn/`, so a chat app's preview can say "Player 2's turn". `npm run pages` writes those pages from the word list; a test fails if they are out of date.
+- Links end up in group chats, so anyone may open one. Someone new can watch, or say who they are and pick a name and colour. In the first round the preview and the message are an invitation.
+- Shared links have a dot after every 100 characters. Without them, Apple's Messages cuts a link in two when more than 301 letters and digits come in a row. The dots are dropped when a link is opened.
 - Only the seed of the map is sent, so the map generator must give the same result in every browser. A test guards this.
 - After a change to costs or stats, games in progress carry on; moves that are no longer legal are left out of the replay.
 - After a change to the map generator, or to the layout in `link.js` (raise `FORMAT` when you do that), old links stop opening.

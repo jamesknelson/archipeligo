@@ -72,3 +72,22 @@ test('a game survives a change to the rules', () => {
   } finally { A.SHIPS.skiff.cost = was; }
   assert(!A.link.unpack(code).changed);
 });
+
+test('shared links have no run of characters long enough for Messages to cut', () => {
+  const { st, base, log } = sample(), code = A.link.pack({ id: 5, base, log }, st);
+  for (const c of [code, 'b' + 'A'.repeat(700) + 'z']) {
+    const link = A.link.airy(c);
+    assert(link.split(/[^A-Za-z0-9]/).every((run) => run.length <= 100));
+    assert.match(link, /^[\w-].*z$/);
+    assert.equal(link.replaceAll('.', ''), c);
+  }
+  assert.deepStrictEqual(plain(A.link.unpack(A.link.airy(code))), plain(A.link.unpack(code)));
+});
+
+test('a new name, colour and language travel with the link', () => {
+  const { st, base, log } = sample();
+  Object.assign(st.players[1], { name: 'ゆき', color: 3, lang: 'ja' });
+  const g = A.link.unpack(A.link.pack({ id: 5, base, log }, st));
+  assert(!g.changed);
+  for (const o of [g.base, g.final]) { const { name, color, lang } = o.players[1]; assert.deepEqual([name, color, lang], ['ゆき', 3, 'ja']); }
+});

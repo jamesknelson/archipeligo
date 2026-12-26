@@ -43,10 +43,11 @@ export function pages() {
   for (const lang of ['en', 'ja']) {
     A.lang = lang;
     out[A.link.page({ over: true, lang })] = page(lang, A.T('pageOver'), A.T('pageOverNote'), 'card');
-    // Seats can be left empty, so player 2 may have the second, third or fourth colour.
+    // Anyone can pick any colour. In the first round the link is an invitation.
     for (let color = 0; color < 4; color++)
-      for (let n = 1; n <= color + 1; n++)
-        out[A.link.page({ n, color, lang })] = page(lang, A.T('pageTurn', { n, color: A.T('color' + color) }), A.T('pageTurnNote'), 'turn-' + (color + 1));
+      for (let n = 1; n <= 4; n++)
+        for (const join of [false, true])
+          out[A.link.page({ n, color, lang, join })] = page(lang, A.T(join ? 'pageJoin' : 'pageTurn', { n, color: A.T('color' + color) }), A.T(join ? 'pageJoinNote' : 'pageTurnNote'), 'turn-' + (color + 1));
   }
   A.lang = was;
   return out;
