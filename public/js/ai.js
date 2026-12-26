@@ -34,12 +34,13 @@
   //   noise  random error in its judgements     idle  chance to leave a ship where it is
   //   bold   appetite for fighting              care  how well it sees danger coming
   //   buys   how much it gets round to building in a turn, on average
+  //   jobs   knows that a Skiff has better things to do than shoot
   //   plans  thinks ahead: see below
   const LEVELS = [
     { noise: 0.9, bold: 0.6, idle: 0.3, buys: 1.05, care: 0.2 },
-    { noise: 0.5, bold: 0.75, idle: 0.15, buys: 1.55, care: 0.6 },
-    { noise: 0.2, bold: 0.85, idle: 0.04, buys: 3.2, care: 0.9 },
-    { noise: 0.05, bold: 0.9, idle: 0, buys: 99, care: 1, plans: true },
+    { noise: 0.5, bold: 0.75, idle: 0.15, buys: 1.55, care: 0.6, jobs: true },
+    { noise: 0.2, bold: 0.85, idle: 0.04, buys: 3.2, care: 0.9, jobs: true },
+    { noise: 0.05, bold: 0.9, idle: 0, buys: 99, care: 1, jobs: true, plans: true },
   ];
   const fights = (s) => !!A.SHIPS[s.type].weapon && s.type !== 'skiff';
 
@@ -128,13 +129,15 @@
     return VALUE[u.type] * (A.isShip(u) ? 0.9 : 0.8);
   }
 
-  /** The best shot any ship or tower can take now, if one is worth it. */
-  function bestAttack(c) {
+  /** The best shot any ship or tower can take now, if one is worth it. Shooting costs a
+   *  Skiff its one job of the turn, so unless it can finish something off, that comes last. */
+  function bestAttack(c, last) {
     const options = [], could = new Map();
     for (const s of [...c.mine, ...c.myStructs]) {
       const ship = A.isShip(s), S = A.spec(s);
       if (ship ? !s.shots : s.fired !== false) continue;
-      const near = [...c.foes, ...c.foeStructs].filter((t) => A.shotDist(c.G, s, t) <= (ship ? s.mp : 0) + (S.far || S.range));
+      const busy = ship && S.builds && c.L.jobs && !last;
+      const near = [...c.foes, ...c.foeStructs].filter((t) => (!busy || A.damage(c.G, s, t) >= t.hp) && A.shotDist(c.G, s, t) <= (ship ? s.mp : 0) + (S.far || S.range));
       if (!near.length) continue;
       const spots = [s.e];
       if (ship && s.mp > 0) for (const [e, r] of A.reach(c.st, s)) if (r.stop) spots.push(e);
@@ -366,7 +369,7 @@
     const aim = (e, v, key, slow = 1) => { const r = far.get(e); if (r && (r.stop || e === s.e)) goals.push({ e, v: v - (r.d / S.move) * slow, key }); };
 
     // New ground. Only Skiffs and Engineers can claim it.
-    const claims = skiff ? [['harvester', 0.6], ['rig', 0.75], ['concentrator', 0.9], ['harbor', 0.4], ['laser', 0.4]].filter(([type]) => s.type === 'engineer' || !A.STRUCTS[type].expert)
+    const claims = skiff ? [['harvester', 0.6], ['rig', 0.75], ['factory', 0.6], ['concentrator', 0.9], ['harbor', 0.4], ['laser', 0.4]].filter(([type]) => s.type === 'engineer' || !A.STRUCTS[type].expert)
       .map(([type, k]) => [type, k, afford(c, A.STRUCTS[type].cost)]).filter((x) => x[2] < 9) : [];
     if (skiff) {
       for (const t of c.G.tiles) {
@@ -449,8 +452,9 @@
     if (gun && A.targets(st, gun).some((t) => t.id === shot.target)) return shot;
     const c = context(st, mem, rnd, w);
     // Fight, sail, see whether that has opened up another shot, then go shopping.
-    for (; mem.phase < 4; mem.phase++) {
-      const a = [bestAttack, sail, bestAttack, spend][mem.phase](c);
+    // Skiffs that found nothing to build may shoot after all.
+    for (; mem.phase < 5; mem.phase++) {
+      const a = [bestAttack, sail, bestAttack, spend, bestAttack][mem.phase](c, mem.phase === 4);
       if (a) return a;
     }
     return { t: 'end' };
