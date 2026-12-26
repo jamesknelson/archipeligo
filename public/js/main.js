@@ -1157,7 +1157,7 @@
         <h3>${T('h_climb')}</h3><p>${T('h_climb1')}</p>
         <div class="steps">${step([1, '→', 'rig', '→', 2])}${step([1, '+', 2, '→', 'factory', '→', 3])}${step([3, '+', 2, '→', 'concentrator', '→', 4])}</div>
         <p>${T('h_climb2', { n: A.RAMP })}</p>
-        <h3>${T('h_turn')}</h3><p>${T('h_turn1')}</p><p>${T('h_turn2')}</p>
+        <h3>${T('h_turn')}</h3><p>${T('h_turn1')}</p>
         <h3>${T('h_kelp')}</h3><p>${T('h_kelp1')}</p>
         <h3>${T('h_build')}</h3><p>${T('h_build1')}</p><p>${T('h_build2')}</p><p>${T('h_guns')}</p>
         <div class="list">${A.STRUCT_TYPES.map((t) => item('struct', t, [T('hull') + ' ' + A.STRUCTS[t].hp])).join('')}</div>

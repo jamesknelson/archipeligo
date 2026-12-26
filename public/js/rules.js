@@ -93,15 +93,13 @@
       players: players.map((p, i) => ({
         name: p.name || '', kind: p.kind, level: p.level ?? 1, lang: p.lang || 'en',
         color: p.color ?? i, alive: true, kills: 0, lost: 0, hunger: 0,
-        res: [5, 10 + 2 * Math.max(0, i - 1), 0, 0, 0],
+        res: [5, 10, 0, 0, 0],
       })),
     };
     const G = A.G(st);
     G.starts.forEach((tile, p) => {
       st.structs.push(makeStruct(st, p, 'harbor', tile));
-      // Going first is worth a lot: without this, seven games in ten. A second Skiff for
-      // everybody else makes up for it, and a little scrap for those who wait longest.
-      A.slips(G, tile).slice(0, p ? 2 : 1).forEach((e) => st.ships.push(makeShip(st, p, 'skiff', e, true)));
+      st.ships.push(makeShip(st, p, 'skiff', A.slips(G, tile)[0], true));
     });
     return st;
   };

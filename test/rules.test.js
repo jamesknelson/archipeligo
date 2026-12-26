@@ -72,10 +72,10 @@ test('new maps are fair', () => {
   }
 });
 
-test('whoever goes later starts with a little more', () => {
+test('everybody starts with the same', () => {
   const st = make(5, 4, 5), G = A.G(st);
-  assert.deepEqual(st.players.map((_, p) => st.ships.filter((s) => s.p === p && s.type === 'skiff').length), [1, 2, 2, 2]);
-  assert.deepEqual(st.players.map((p) => p.res[1]), [10, 10, 12, 14]);
+  assert.deepEqual(st.players.map((_, p) => st.ships.filter((s) => s.p === p && s.type === 'skiff').length), [1, 1, 1, 1]);
+  for (const p of st.players) assert.deepEqual(p.res, [5, 10, 0, 0, 0]);
   assert.equal(new Set(st.ships.map((s) => s.e)).size, st.ships.length, 'nobody shares an edge');
   for (const s of st.ships) assert(G.edges[s.e].nav && G.tiles[G.starts[s.p]].e.includes(s.e) && s.mp === A.SHIPS.skiff.move && s.shots, 'ready beside its harbor');
 });
@@ -166,7 +166,7 @@ test('concentrators and lasers take an Engineer, made from a Skiff in harbor', (
   s.shots = 0; assert.throws(() => A.apply(st, refit), 'not after it has done something else'); s.shots = 1;
   s.hp = 2; s.e = navOf(G, spring.i)[0]; assert.throws(() => A.apply(st, { ...refit, e: s.e }), 'only in harbor'); s.e = refit.e;
   A.apply(st, refit);
-  assert.equal(st.ships.length, 3, 'no new ship'); assert.equal(s.type, 'engineer'); assert.equal(s.hp, 3, 'the damage stays');
+  assert.equal(st.ships.length, 2, 'no new ship'); assert.equal(s.type, 'engineer'); assert.equal(s.hp, 3, 'the damage stays');
   assert.deepEqual(st.players[0].res, A.SHIPS.engineer.cost.map((c) => 90 - c));
   assert.deepEqual(A.sites(st, 0, 'laser'), [], 'the work takes the rest of the turn'); end(st); end(st);
   assert.deepEqual(A.targets(st, s), []); assert.equal(s.shots, 2);

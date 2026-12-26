@@ -293,7 +293,7 @@
     }
   }
 
-  /** Where a harbor's first Skiffs lie. */
+  /** Where a harbor's first Skiff lies, and a second one if there ever is one. */
   A.slips = (G, tile) => G.tiles[tile].e.filter((e) => G.edges[e].nav).slice(0, 2);
 
   /** Steps by water from some edges to the shore of every tile. */
