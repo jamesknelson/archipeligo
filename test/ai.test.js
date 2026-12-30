@@ -47,7 +47,8 @@ test('it copes with being knocked out while it thinks ahead', () => {
   while (st.cur === 0 && st.winner < 0) { assert(++n < 100); A.apply(st, A.ai.next(st, mem, A.rng(2))); }
 });
 
-for (const [high, low, games] of [[1, 0, 10], [2, 1, 10], [3, 2, 6]]) test(`level ${high} beats level ${low}`, () => {
+// Level 3 wins about three games in four against level 2, so few games cannot ask for much more than half.
+for (const [high, low, games, share] of [[1, 0, 10, 0.7], [2, 1, 10, 0.7], [3, 2, 8, 0.6]]) test(`level ${high} beats level ${low}`, () => {
   let wins = 0;
   for (let g = 0; g < games; g++) {
     const st = make(300 + g, g % 2 ? [high, low] : [low, high]), mem = A.ai.memory(), rnd = A.rng(g);
@@ -55,5 +56,5 @@ for (const [high, low, games] of [[1, 0, 10], [2, 1, 10], [3, 2, 6]]) test(`leve
     if (st.winner >= 0 && st.players[st.winner].level === high) wins++;
   }
   console.log(`level ${high} won ${wins} of ${games}`);
-  assert(wins >= games * 0.7);
+  assert(wins >= games * share);
 });

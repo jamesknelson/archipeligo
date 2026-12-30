@@ -17,7 +17,7 @@ const end = (st) => A.apply(st, { t: 'end' });
 
 test('boards follow the water rules and keep open sea', () => {
   for (let k = 1; k <= 50; k++) for (const R of [4, 5]) {
-    const G = A.board(k, R, 4, k % 3), size = {};
+    const G = A.board(k, R, 4, k % 4), size = {};
     for (const t of G.tiles) if (t.ring === R) assert(!t.land, 'the outside ring is water');
     for (const e of G.edges) {
       const land = e.t.filter((t) => G.tiles[t].land).length;
@@ -72,6 +72,20 @@ test('new maps are fair', () => {
   }
 });
 
+test('the map looks the same from every seat', () => {
+  for (const R of Object.values(A.SIZES)) for (const n of [2, 3, 4]) for (let k = 1; k <= 12; k++) {
+    const G = A.board(k * 101, R, n), edge = new Map(G.edges.map((e) => [Math.min(e.a, e.b) + ',' + Math.max(e.a, e.b), e]));
+    assert.equal(G.twists.length, n);
+    assert.deepEqual([...G.twists.map((g) => g.tiles[G.starts[0]])].sort(), [...G.starts].sort(), 'every harbor is the same place');
+    for (const { tiles, verts } of G.twists) {
+      assert.equal(new Set(tiles).size, G.tiles.length); assert.equal(new Set(verts).size, G.verts.length);
+      for (const t of G.tiles) { const o = G.tiles[tiles[t.i]]; assert.deepEqual([o.land, o.mount, ...o.res], [t.land, t.mount, ...t.res]); }
+      assert(G.slips.includes(edge.get([verts[G.edges[G.slips[0]].a], verts[G.edges[G.slips[0]].b]].sort((x, y) => x - y).join(',')).i), 'every Skiff lies in the same place');
+      for (const e of G.edges) { const [a, b] = [verts[e.a], verts[e.b]], o = edge.get(Math.min(a, b) + ',' + Math.max(a, b)); assert.equal(o.nav, e.nav, 'the same water'); }
+    }
+  }
+});
+
 test('everybody starts with the same', () => {
   const st = make(5, 4, 5), G = A.G(st);
   assert.deepEqual(st.players.map((_, p) => st.ships.filter((s) => s.p === p && s.type === 'skiff').length), [1, 1, 1, 1]);
@@ -93,7 +107,8 @@ test('maps have not changed', () => {
   assert.deepEqual([print(1, 4, 2, 0), print(22, 5, 3, 0), print(333, 6, 4, 0), print(4444, 7, 4, 0)], ['ca09d2b61ff5', 'a488ff05bee5', '9da8a4706a16', '430684fe6dee']);
   assert.deepEqual([print(1e9 + 1, 4, 2, 1), print(1e9 + 22, 5, 3, 1), print(1e9 + 333, 6, 4, 1), print(2 ** 30 - 1, 7, 4, 1)], ['7ae309f4925b', '2df492a50719', 'dbe4ac3bf4d3', '5024d622cb9a']);
   assert.deepEqual([print(1, 4, 2, 2), print(22, 5, 3, 2), print(333, 6, 4, 2), print(4444, 7, 4, 2)], ['527fba8167a1', 'd88960d4f8f5', '83d15250ce31', '50cfbe54298f']);
-  assert.equal(A.MAPS, 2, 'a new edition needs a line here');
+  assert.deepEqual([print(1, 4, 2, 3), print(22, 5, 3, 3), print(333, 6, 4, 3), print(4444, 7, 4, 3)], ['c40096ca94c5', '3cfdcdc9d6c5', '288a80b7db8f', '4efde7c1b15c']);
+  assert.equal(A.MAPS, 3, 'a new edition needs a line here');
   // Games from before they remembered their edition.
   assert.deepEqual([{ seed: 5 }, { seed: 1e9 + 5 }, { seed: 5, maps: 2 }].map(A.mapsOf), [0, 1, 2]);
 });

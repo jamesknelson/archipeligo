@@ -17,8 +17,9 @@
    *  it keeps its map when the generator changes: add one whenever it does.
    *    0  before maps were made fair
    *    1  fair, but there could be a 3-scrap site to spare in the middle
-   *    2  as many of those on every side */
-  A.MAPS = 2;
+   *    2  as many of those on every side
+   *    3  the same map from every player's seat */
+  A.MAPS = 3;
   /** Games from before they remembered. Until edition 1, seeds were below a billion, and with it above. */
   A.mapsOf = (st) => st.maps ?? (st.seed >= 1e9 ? 1 : 0);
 
@@ -107,6 +108,30 @@
     return list;
   }
 
+  /** The ways to turn or mirror the board that put one player's side on another's:
+   *  half a turn for two players, thirds for three, and for four a mirror each way.
+   *  They go round the table. Each says where every tile and every corner ends up.
+   *  "fold" lists a tile together with the ones that must be like it. */
+  const TWISTS = {
+    1: [[(q, r) => [q, r], (k) => k]],
+    2: [[(q, r) => [q, r], (k) => k], [(q, r) => [-q, -r], (k) => k + 3]],
+    3: [[(q, r) => [q, r], (k) => k], [(q, r) => [-q - r, q], (k) => k + 2], [(q, r) => [r, -q - r], (k) => k + 4]],
+    4: [[(q, r) => [q, r], (k) => k], [(q, r) => [-q - r, r], (k) => 10 - k], [(q, r) => [-q, -r], (k) => k + 3], [(q, r) => [q + r, -r], (k) => 7 - k]],
+  };
+  function fold(G, players) {
+    const at = new Map(G.tiles.map((t) => [t.q + ',' + t.r, t]));
+    G.twists = TWISTS[players].map(([place, corner]) => {
+      const tiles = [], verts = [];
+      for (const t of G.tiles) {
+        const to = at.get(place(t.q, t.r).join(','));
+        tiles.push(to.i);
+        t.v.forEach((v, k) => { verts[v] = to.v[corner(k) % 6]; });
+      }
+      return { tiles, verts };
+    });
+    G.tiles.forEach((t) => { t.fold = [...new Set(G.twists.map((g) => g.tiles[t.i]))]; });
+  }
+
   const hexDist = (a, b) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q + a.r - b.q - b.r));
   A.tileDist = (G, a, b) => hexDist(G.tiles[a], G.tiles[b]);
 
@@ -120,34 +145,43 @@
     for (const t of shuffle(inner.slice(), rnd)) {
       if (mids.length >= Math.max(2, Math.round(inner.length / 19))) break;
       if (mids.some((m) => hexDist(m, t) < 3)) continue;
-      mids.push(t);
-      open.add(t.i);
-      shuffle(t.n.filter((n) => n >= 0), rnd).slice(0, 2 + Math.floor(rnd() * 2)).forEach((n) => open.add(n));
+      const clear = (i) => G.tiles[i].fold.forEach((j) => open.add(j));
+      t.fold.forEach((i) => mids.push(G.tiles[i]));
+      clear(t.i);
+      shuffle(t.n.filter((n) => n >= 0), rnd).slice(0, 2 + Math.floor(rnd() * 2)).forEach(clear);
     }
     const wanted = Math.round(inner.length * 0.66);
     let land = 0, id = 0;
     for (const seed of shuffle(inner.slice(), rnd)) {
       if (land >= wanted) break;
       if (isle[seed.i] || open.has(seed.i)) continue;
-      const cells = [seed.i];
-      isle[seed.i] = ++id;
-      land++;
+      // The same island goes up on every side. One that lies on the fold grows evenly.
+      const cells = [], ids = new Map(), still = G.twists.filter((g) => g.tiles[seed.i] === seed.i);
+      const evenly = (c) => [...new Set(still.map((g) => g.tiles[c]))];
+      const settle = (c) => {
+        for (const g of G.twists) {
+          const home = g.tiles[seed.i], to = g.tiles[c];
+          if (!ids.has(home)) ids.set(home, ++id);
+          if (!isle[to]) { isle[to] = ids.get(home); land++; }
+        }
+        cells.push(...evenly(c));
+      };
+      settle(seed.i);
       const size = [1, 2, 2, 3, 3][Math.floor(rnd() * 5)];
       while (cells.length < size && land < wanted) {
-        const room = cells.flatMap((c) => G.tiles[c].n).filter((n) => n >= 0 && !isle[n] && !open.has(n) && G.tiles[n].ring < G.R);
+        const room = cells.flatMap((c) => G.tiles[c].n).filter((n) => n >= 0 && !isle[n] && !open.has(n) && G.tiles[n].ring < G.R
+          && cells.length + evenly(n).length <= 3 && G.twists.every((g) => g.tiles[n] !== n || still.includes(g)));
         if (!room.length) break;
-        const pick = room[Math.floor(rnd() * room.length)];
-        isle[pick] = id;
-        cells.push(pick);
-        land++;
+        settle(room[Math.floor(rnd() * room.length)]);
       }
     }
     return isle;
   }
 
-  function tryBoard(R, players, rnd, maps, choosy) {
-    const G = geometry(R);
+  function tryBoard(R, players, rnd, maps, choosy, anyOil) {
+    const G = geometry(R), even = maps > 2;
     const { tiles, verts, edges } = G;
+    fold(G, even ? players : 1);
     const isle = growIslands(G, rnd);
     for (const t of tiles) { t.land = isle[t.i] > 0; t.isle = isle[t.i]; t.mount = false; t.res = [0, 0, 0, 0, 0]; }
 
@@ -156,7 +190,9 @@
     for (const v of verts) {
       const l = v.t.filter((t) => tiles[t].land);
       const isles = new Set(l.map((t) => isle[t])).size;
-      if (l.length === 0) v.water = true;
+      const twin = G.twists.map((g) => g.verts[v.i]).find((j) => j < v.i);
+      if (twin !== undefined) v.water = verts[twin].water;
+      else if (l.length === 0) v.water = true;
       else if (isles > 1) v.water = true;
       else if (l.length === 3) v.water = rnd() < 0.14;
       else v.water = rnd() < 0.35;
@@ -186,10 +222,12 @@
       v.pass = v.e.some((e) => edges[e].nav && edges[e].t.length === 2 && edges[e].t.every((t) => tiles[t].land));
     }
 
-    G.starts = pickStarts(G, players, rnd);
+    G.starts = (even ? pickEvenStarts : pickStarts)(G, players, rnd);
     if (!G.starts) return null;
+    G.slips = even ? evenSlips(G) : G.starts.map((s) => tiles[s].e.find((e) => edges[e].nav));
     if (maps) placeFairly(G, rnd, maps); else placeResources(G, rnd);
     if (choosy && !tiles.some((t) => t.res[SCRAP] >= 3)) return null;
+    if (even && !anyOil && !mixed(G)) return null;
 
     // Distances between vertices along edges, for weapon ranges.
     const N = verts.length, dist = new Uint8Array(N * N).fill(255), q = new Int32Array(N);
@@ -207,9 +245,12 @@
     return G;
   }
 
-  /** Starting harbors: well spread, on open shores with land beside them, about equally central. */
+  /** A harbor starts on an open shore with land beside it. */
+  const canStart = (G, t) => t.land && t.e.filter((e) => G.edges[e].nav).length >= 3 && t.n.filter((n) => n >= 0 && G.tiles[n].land).length >= 2 && t.n.some((n) => n >= 0 && !G.tiles[n].land);
+
+  /** Starting harbors: well spread and about equally central. */
   function pickStarts(G, players, rnd) {
-    const cands = G.tiles.filter((t) => t.land && t.e.filter((e) => G.edges[e].nav).length >= 3 && t.n.filter((n) => n >= 0 && G.tiles[n].land).length >= 2 && t.n.some((n) => n >= 0 && !G.tiles[n].land));
+    const cands = G.tiles.filter((t) => canStart(G, t));
     if (cands.length < players) return null;
     let best = null, bestScore = -1e9;
     for (let k = 0; k < 400; k++) {
@@ -224,13 +265,28 @@
     return best;
   }
 
+  /** One harbor, and the same place on every other side: as far apart as the land allows. */
+  function pickEvenStarts(G, players, rnd) {
+    let best = null, bestScore = -1;
+    for (const t of shuffle(G.tiles.filter((t) => canStart(G, t)), rnd)) {
+      const far = t.fold.slice(1).map((i) => hexDist(t, G.tiles[i])), near = Math.min(...far);
+      if (t.fold.length < players || near < 3) continue;
+      const score = near * 10 + far.reduce((a, b) => a + b, 0);
+      if (score > bestScore) { bestScore = score; best = t.fold; }
+    }
+    return best;
+  }
+
   /** What lies where. Scrap is what is left of the cities: every harbor stands
    *  in the middle of one, with more scattered about. Oil is never next to a
    *  starting harbor. Uranium is out at sea: one deposit on each player's side
    *  and the rest to fight over. For a fair map, "sail" is how far everything is
    *  from each harbor, and "early" what can be reached in the very first turn. */
   function placeResources(G, rnd, sail, early, spare) {
-    const { tiles } = G, starts = G.starts.map((i) => tiles[i]);
+    const { tiles } = G, starts = G.starts.map((i) => tiles[i]), even = G.twists.length > 1;
+    // On an even map, what one side gets the others get too: one player stands for all.
+    const some = even ? starts.slice(0, 1) : starts, once = (t) => t.fold.every((i) => i >= t.i);
+    const twins = (t) => t.fold.map((i) => tiles[i]), put = (t, k, n) => twins(t).forEach((o) => { o.res[k] = n; });
     const home = (t) => Math.min(...starts.map((s) => hexDist(s, t)));
     const roll = (n) => 1 + Math.floor(rnd() * n);
     const inner = tiles.filter((t) => t.ring < G.R), land = tiles.filter((t) => t.land);
@@ -238,27 +294,30 @@
     const bare = (t) => !t.res.some(Boolean) && !t.mount;
 
     const peaks = Math.round(land.length * 0.17);
-    shuffle(land.filter((t) => home(t) > 1), rnd).slice(0, peaks).forEach((t) => { t.mount = true; });
+    let high = 0;
+    for (const t of shuffle(land.filter((t) => home(t) > 1), rnd)) if (high < peaks && !t.mount) for (const o of twins(t)) { o.mount = true; high++; }
 
     // Home cities: the same amount for everybody.
-    for (const s of starts) {
+    for (const s of some) {
       const by = shuffle(tiles.filter((t) => hexDist(s, t) === 1), rnd);
       const dry = by.filter((t) => t.land), wet = by.filter((t) => !t.land), kelp = [2, 2], scrap = [2, 2, 1];
       // Leave the last piece of dry land clear: there has to be room for a factory.
-      for (const t of wet) if (kelp.length && bare(t)) t.res[KELP] = kelp.pop();
-      for (const t of [...dry.slice(1), ...wet]) if (scrap.length && bare(t)) t.res[SCRAP] = scrap.pop();
+      for (const t of wet) if (kelp.length && bare(t)) put(t, KELP, kelp.pop());
+      for (const t of [...dry.slice(1), ...wet]) if (scrap.length && bare(t)) put(t, SCRAP, scrap.pop());
       for (const t of shuffle(tiles.filter((t) => hexDist(s, t) === 2 && home(t) === 2 && t.ring < G.R), rnd)) {
         if (!bare(t)) continue;
-        if (kelp.length && !t.land) t.res[KELP] = kelp.pop();
-        else if (scrap.length && shore(t)) t.res[SCRAP] = scrap.pop();
-        else if (shore(t) && rnd() < 0.2) t.res[SCRAP] = 1;
+        if (kelp.length && !t.land) put(t, KELP, kelp.pop());
+        else if (scrap.length && shore(t)) put(t, SCRAP, scrap.pop());
+        else if (shore(t) && rnd() < 0.2) put(t, SCRAP, 1);
       }
     }
+    // The same thing on every side can end up side by side.
+    const spread = (t, d) => t.fold.every((i) => i === t.i || hexDist(tiles[i], t) >= d);
     // Uranium, before the sea fills up.
     const lodes = [], deep = shuffle(inner.filter((t) => !t.land && bare(t)), rnd);
-    const lode = (t) => { if (t) { t.res[URANIUM] = 1; lodes.push(t); } };
-    const apart = (t, d) => lodes.every((l) => hexDist(l, t) >= d);
-    for (const s of starts) {
+    const lode = (t) => { if (t) { put(t, URANIUM, 1); lodes.push(...twins(t)); } };
+    const apart = (t, d) => lodes.every((l) => hexDist(l, t) >= d) && spread(t, d);
+    for (const s of some) {
       const mine = (d) => deep.find((t) => hexDist(s, t) === d && home(t) === d && starts.every((o) => o === s || hexDist(o, t) > d) && bare(t) && apart(t, 2));
       lode(mine(3) || mine(2) || mine(4));
     }
@@ -267,34 +326,42 @@
 
     // Lost cities, away from everybody's.
     const cores = [], cities = Math.max(1, Math.round(tiles.length / 32));
-    const spaced = (t) => cores.every((c) => hexDist(c, t) >= 3);
+    const spaced = (t) => cores.every((c) => hexDist(c, t) >= 3) && spread(t, 3);
     const found = (t, size = 3) => {
-      cores.push(t);
-      t.res[SCRAP] = size;
-      for (const n of t.n) if (n >= 0 && bare(tiles[n]) && home(tiles[n]) > 1 && shore(tiles[n]) && rnd() < 0.45) tiles[n].res[SCRAP] = roll(2);
+      cores.push(...twins(t));
+      put(t, SCRAP, size);
+      for (const n of t.n) if (n >= 0 && bare(tiles[n]) && home(tiles[n]) > 1 && shore(tiles[n]) && rnd() < 0.45) put(tiles[n], SCRAP, roll(2));
     };
     const ground = shuffle(land.filter((t) => home(t) >= 3 && bare(t)), rnd);
-    if (sail) shareCities(ground.filter((t) => !early.has(t.i)), sail, cities, spaced, found, spare);
+    if (even) evenCities(ground.filter((t) => !early.has(t.i)), sail, cities, cores, spaced, found);
+    else if (sail) shareCities(ground.filter((t) => !early.has(t.i)), sail, cities, spaced, found, spare);
     // Where players sit too close together for that, what is left is smaller.
     for (const t of ground) if (cores.length < cities && spaced(t) && bare(t)) found(t, sail ? 2 : 3);
     // Oil lies between and around the harbors, but never beside one.
-    for (const t of inner) if (home(t) >= 2 && bare(t) && rnd() < 0.27) t.res[OIL] = roll(2);
-    for (const s of starts) {
+    for (const t of inner) if (once(t) && home(t) >= 2 && bare(t) && rnd() < 0.27) put(t, OIL, roll(2));
+    for (const s of some) {
       const near = shuffle(inner.filter((t) => hexDist(s, t) <= 3 && home(t) >= 2 && !t.mount && !t.res[URANIUM]), rnd).sort((a, b) => hexDist(s, a) - hexDist(s, b));
       let have = near.reduce((n, t) => n + (hexDist(s, t) === 2 ? t.res[OIL] : 0), 0);
-      for (const t of near) if (have < 3 && bare(t)) { t.res[OIL] = 2; have += 2; }
-      for (const t of near) if (have < 3 && !t.res[OIL]) { t.res = [0, 0, 2, 0, 0]; have += 2; }
+      for (const t of near) if (have < 3 && bare(t)) { put(t, OIL, 2); have += 2; }
+      for (const t of near) if (have < 3 && !t.res[OIL]) { twins(t).forEach((o) => { o.res = [0, 0, 2, 0, 0]; }); have += 2; }
     }
     // Kelp drifts through whatever sea is left, and round the odd oil field.
     for (const t of tiles) {
-      if (t.land || t.res[URANIUM] || t.res[SCRAP] || home(t) < 2) continue;
-      if (bare(t) && rnd() < (t.ring === G.R ? 0.16 : 0.42)) t.res[KELP] = roll(3);
-      else if (t.res[OIL] && rnd() < 0.25) t.res[KELP] = 1;
+      if (!once(t) || t.land || t.res[URANIUM] || t.res[SCRAP] || home(t) < 2) continue;
+      if (bare(t) && rnd() < (t.ring === G.R ? 0.16 : 0.42)) put(t, KELP, roll(3));
+      else if (t.res[OIL] && rnd() < 0.25) put(t, KELP, 1);
     }
   }
 
-  /** Where a harbor's first Skiff lies, and a second one if there ever is one. */
-  A.slips = (G, tile) => G.tiles[tile].e.filter((e) => G.edges[e].nav).slice(0, 2);
+  /** Where everybody's first Skiff lies: at the same berth of their harbor, neither
+   *  the closest to the middle of the map nor the furthest from it. */
+  function evenSlips(G) {
+    // Sixteen times the distance squared is a whole number, so every browser sorts alike.
+    const out = (e) => Math.round(16 * (G.edges[e].x * G.edges[e].x + G.edges[e].y * G.edges[e].y));
+    const berths = G.tiles[G.starts[0]].e.filter((e) => G.edges[e].nav).sort((a, b) => out(b) - out(a) || a - b);
+    const { a, b } = G.edges[berths[berths.length >> 1]];
+    return G.twists.map(({ verts }, p) => G.tiles[G.starts[p]].e.find((e) => [G.edges[e].a, G.edges[e].b].sort().join() === [verts[a], verts[b]].sort().join()));
+  }
 
   /** Steps by water from some edges to the shore of every tile. */
   function voyage(G, from) {
@@ -337,6 +404,15 @@
     }
   }
 
+  /** On an even map every lost city has its twins. Clearly on somebody's own side:
+   *  whoever goes first would win a race for one in between. */
+  function evenCities(ground, sail, cities, cores, spaced, found) {
+    for (const t of ground) {
+      const [a, b] = sail.map((d) => d[t.i]).sort((x, y) => x - y);
+      if (b - a >= 3 && spaced(t) && (!cores.length || cores.length + sail.length <= cities)) found(t);
+    }
+  }
+
   /** How much better off the best placed player is than the worst, over all resources. */
   function gap(G, sail) {
     const own = sail.map(() => [0, 0, 0, 0, 0]);
@@ -350,17 +426,22 @@
     return [0.7, 1.5, 1, 0, 2].reduce((n, w, k) => n + w * (Math.max(...own.map((o) => o[k])) - Math.min(...own.map((o) => o[k]))), 0);
   }
 
+  /** Oil has to lie both on land and at sea. */
+  const mixed = (G) => [true, false].every((land) => G.tiles.some((t) => t.res[OIL] && t.land === land));
+
   function placeFairly(G, rnd, maps) {
     const sail = G.starts.map((s) => voyage(G, G.tiles[s].e.filter((e) => G.edges[e].nav))), early = new Set();
-    for (const s of G.starts) voyage(G, A.slips(G, s).slice(0, maps)).forEach((d, i) => { if (d <= DAY) early.add(i); });
+    // On an even map, whatever one player reaches from their edge counts for every side.
+    const from = maps > 2 ? G.slips.map((e) => [e]) : G.starts.map((s) => G.tiles[s].e.filter((e) => G.edges[e].nav).slice(0, maps));
+    for (const edges of from) voyage(G, edges).forEach((d, i) => { if (d <= DAY) G.tiles[i].fold.forEach((j) => early.add(j)); });
     let best = null;
     for (let i = 0; i < TRIES; i++) {
       for (const t of G.tiles) { t.mount = false; t.res = [0, 0, 0, 0, 0]; }
       placeResources(G, rnd, sail, early, maps < 2);
-      // Oil has to lie both on land and at sea.
-      const oil = G.tiles.filter((t) => t.res[OIL]), both = oil.some((t) => t.land) && oil.some((t) => !t.land);
+      const both = mixed(G);
       const off = gap(G, sail) + (both ? 0 : 100);
       if (!best || off < best.off) best = { off, tiles: G.tiles.map((t) => [t.mount, t.res]) };
+      if (maps > 2 && both) break;
     }
     G.tiles.forEach((t, i) => { [t.mount, t.res] = best.tiles[i]; });
   }
@@ -372,7 +453,7 @@
     const rnd = A.rng(seed);
     let G = null;
     // Rather a map where everybody has a 3-scrap site, if one turns up soon enough.
-    for (let i = 0; i < 400 && !G; i++) G = tryBoard(R, players, rnd, maps, maps > 1 && i < picky(players));
+    for (let i = 0; i < 400 && !G; i++) G = tryBoard(R, players, rnd, maps, maps > 1 && i < picky(players), i >= 200);
     if (!G) throw new Error('could not generate a board for ' + key);
     if (cache.size > 4) cache.clear();
     cache.set(key, G);
