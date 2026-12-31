@@ -53,6 +53,28 @@
     s.start(at, Math.random() * 0.5); s.stop(at + dur + 0.05);
   }
 
+  /** The heavy end of a laser: low saws a hair apart, driven hard, through a filter that closes, with the throb of a transformer. */
+  function beam(at, dur, vol) {
+    const drive = ac.createWaveShaper(), f = ac.createBiquadFilter(), throb = ac.createGain(), g = ac.createGain(), lfo = ac.createOscillator(), depth = ac.createGain();
+    const curve = new Float32Array(257);
+    for (let i = 0; i < 257; i++) curve[i] = Math.tanh((i / 128 - 1) * 3.2);
+    drive.curve = curve;
+    f.type = 'lowpass'; f.Q.value = 3;
+    f.frequency.setValueAtTime(5200, at); f.frequency.exponentialRampToValueAtTime(1300, at + dur * 0.6); f.frequency.exponentialRampToValueAtTime(300, at + dur);
+    throb.gain.value = 0.72; depth.gain.value = 0.28;
+    lfo.type = 'triangle'; lfo.frequency.setValueAtTime(34, at); lfo.frequency.linearRampToValueAtTime(19, at + dur);
+    lfo.connect(depth); depth.connect(throb.gain);
+    g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(vol, at + 0.012);
+    g.gain.setValueAtTime(vol, at + dur * 0.55); g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    for (const [hz0, hz1, v] of [[74, 61, 0.24], [74.9, 61.6, 0.24], [222, 183, 0.3], [223.6, 184.6, 0.3], [445, 367, 0.16]]) {
+      const o = ac.createOscillator(), og = ac.createGain();
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(hz0, at); o.frequency.exponentialRampToValueAtTime(hz1, at + dur);
+      og.gain.value = v; o.connect(og); og.connect(drive); o.start(at); o.stop(at + dur + 0.05);
+    }
+    drive.connect(f); f.connect(throb); throb.connect(g); g.connect(sfxBus);
+    lfo.start(at); lfo.stop(at + dur + 0.05);
+  }
+
   /* ---------- music ---------- */
   const BAR = 9;
   const CHORDS = [[33, 52, 57, 60, 64], [29, 53, 57, 60, 64], [38, 53, 57, 62, 64], [28, 52, 55, 59, 62], [33, 52, 57, 59, 64], [34, 53, 58, 62, 65]];
@@ -100,11 +122,26 @@
     move: (t) => { hiss(500, 1300, t, 0.42, 0.12, 'bandpass'); tone(sfxBus, 'sine', 240, 330, t, 0.35, 0.09, 0.05); },
     scrapgun: (t) => [0, 0.05, 0.1].forEach((d) => hiss(3200, 900, t + d, 0.07, 0.3, 'bandpass')),
     cannon: (t) => [0, 0.09, 0.18].forEach((d) => { hiss(1500, 180, t + d, 0.12, 0.42); tone(sfxBus, 'triangle', 190, 60, t + d, 0.1, 0.3); }),
-    torpedo: (t) => { tone(sfxBus, 'sine', 130, 420, t, 0.4, 0.3, 0.04); hiss(300, 900, t, 0.4, 0.14, 'bandpass'); },
-    depth: (t) => { tone(sfxBus, 'sine', 420, 160, t, 0.3, 0.12); hiss(900, 90, t + 0.34, 0.4, 0.4); tone(sfxBus, 'sine', 90, 40, t + 0.34, 0.35, 0.4); },
-    missile: (t) => [0, 0.12, 0.24].forEach((d) => { hiss(400, 3800, t + d, 0.5, 0.2, 'bandpass'); tone(sfxBus, 'sawtooth', 90, 230, t + d, 0.4, 0.05, 0.03); }),
+    torpedo: (t) => { tone(sfxBus, 'sine', 130, 420, t, 0.4, 0.3, 0.04); hiss(300, 900, t, 0.5, 0.14, 'bandpass'); hiss(900, 90, t + 0.52, 0.4, 0.3); },
+    // A ping, two motors under water, and the blow.
+    seeker: (t, k) => {
+      tone(sfxBus, 'sine', 1180, 1160, t, 0.5, 0.07, 0.005, true);
+      [0, 0.09].forEach((d) => { tone(sfxBus, 'triangle', 95, 210, t + d, 0.5, 0.16, 0.05); hiss(260, 760, t + d, 0.5, 0.13, 'bandpass'); });
+      hiss(1100, 80, t + 0.66 * k, 0.5, 0.42); tone(sfxBus, 'sine', 95, 38, t + 0.66 * k, 0.4, 0.4);
+    },
+    // Rotors spinning up one after the other, then short bursts while they circle.
+    drone: (t, k) => {
+      for (let i = 0; i < 4; i++) { tone(sfxBus, 'sawtooth', 70 + i * 9, 190 + i * 23, t + i * 0.075 * k, 0.5, 0.035, 0.08); hiss(500, 2100 + i * 250, t + i * 0.075 * k, 0.55, 0.075, 'bandpass'); }
+      for (let i = 0; i < 16; i++) { const at = t + (0.62 + i * 0.066) * k; hiss(4200 - (i % 4) * 500, 1200, at, 0.05, 0.2, 'bandpass'); tone(sfxBus, 'triangle', 520 - (i % 4) * 60, 130, at, 0.06, 0.11); }
+      tone(sfxBus, 'sawtooth', 210, 90, t + 1.75 * k, 0.7, 0.03, 0.08);
+    },
     arc: (t) => { for (let i = 0; i < 7; i++) hiss(6500 - i * 500, 1800, t + i * 0.045, 0.035, 0.3, 'bandpass'); tone(sfxBus, 'sawtooth', 110, 90, t, 0.32, 0.12); },
-    laser: (t) => { tone(sfxBus, 'sawtooth', 880, 840, t, 0.55, 0.07, 0.02); tone(sfxBus, 'sawtooth', 443, 419, t, 0.55, 0.09, 0.02); tone(sfxBus, 'sine', 110, 104, t, 0.55, 0.28, 0.02); hiss(5200, 3600, t, 0.55, 0.06, 'bandpass'); },
+    // It draws breath, cracks, and burns on until it runs down.
+    laser: (t) => {
+      hiss(700, 5200, t, 0.1, 0.1, 'bandpass', sfxBus, 0.08); tone(sfxBus, 'sine', 90, 260, t, 0.1, 0.12, 0.07);
+      hiss(7000, 1800, t + 0.08, 0.09, 0.4, 'bandpass', sfxBus, 0.002); tone(sfxBus, 'sine', 150, 36, t + 0.08, 0.6, 0.34);
+      beam(t + 0.08, 0.75, 0.11); hiss(4200, 1900, t + 0.09, 0.65, 0.2, 'bandpass');
+    },
     works: (t) => { [0, 0.16].forEach((d) => hiss(500, 200, t + d, 0.1, 0.2)); seq(t + 0.1, [64, 71, 76], 0.07, 'sine', 0.12, 0.4); },
     hunger: (t) => { seq(t, [57, 53, 50], 0.18, 'triangle', 0.22, 0.5); hiss(300, 120, t, 0.6, 0.2); },
     hit: (t) => { hiss(1600, 200, t, 0.2, 0.32); tone(sfxBus, 'sine', 180, 70, t, 0.16, 0.3); },
@@ -125,7 +162,8 @@
       if (ac.state !== 'running') ac.resume().catch(() => {});
       if (!timer) timer = setInterval(tick, 400);
     },
-    sfx(name) { if (ac && ac.state === 'running' && on.sfx) FX[name](ac.currentTime + 0.01); },
+    /** pace: how long a second lasts on the map, for effects in several parts. */
+    sfx(name, pace = 1) { if (ac && ac.state === 'running' && on.sfx) FX[name](ac.currentTime + 0.01, pace); },
     set(kind, value) {
       on[kind] = value;
       if (!ac) return;

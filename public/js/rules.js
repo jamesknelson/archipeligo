@@ -15,6 +15,7 @@
   //   sea     cannot hit anything on land except a harbor
   //   far     range when a friendly spotter is within A.SPOT edges of the target
   //   arcs    fires over mountains
+  //   wet     (also for towers) its shots go through water only, and round corners
   //   builds  can build and take apart; every job takes one of its shots
   //   from    not launched, but upgraded from one of these beside a harbor
   // dmg is keyed by ship type, or by the class of a structure. An upgraded ship
@@ -27,13 +28,13 @@
                   dmg: { skiff: 4, engineer: 4, gunboat: 3, support: 3, manta: 3, sentinel: 2, disrupter: 4, mothership: 2, leviathan: 1, harbor: 2, tower: 1, works: 2 } },
     ironclad:   { cost: [0, 8, 0, 1, 0], from: 'gunboat', eats: 2, hp: 15, move: 2, range: 2, min: 1, shots: 1, weapon: 'cannon' },
     support:    { cost: [0, 3, 2, 1, 0], eats: 1, hp: 8, move: 4, range: 0, min: 1, shots: 0, weapon: null, heals: 2, reach: 2, dmg: {} },
-    manta:      { cost: [0, 3, 3, 2, 0], eats: 1, hp: 6, move: 3, range: 2, min: 1, shots: 1, weapon: 'torpedo', under: true, sonar: 3, sea: true,
+    manta:      { cost: [0, 3, 3, 2, 0], eats: 1, hp: 6, move: 3, range: 2, min: 1, shots: 1, weapon: 'torpedo', wet: true, under: true, sonar: 3, sea: true,
                   dmg: { skiff: 2, engineer: 4, gunboat: 4, support: 4, manta: 3, sentinel: 2, disrupter: 2, mothership: 6, leviathan: 6, harbor: 3, tower: 3, works: 4 } },
-    sentinel:   { cost: [0, 5, 3, 3, 0], eats: 2, hp: 10, move: 4, range: 2, min: 1, shots: 1, weapon: 'depth', sonar: 3, spots: true, sea: true,
+    sentinel:   { cost: [0, 5, 3, 3, 0], eats: 2, hp: 10, move: 4, range: 2, min: 1, shots: 1, weapon: 'seeker', wet: true, sonar: 3, spots: true, sea: true,
                   dmg: { skiff: 4, engineer: 3, gunboat: 2, support: 3, manta: 6, sentinel: 3, disrupter: 3, mothership: 3, leviathan: 2, harbor: 2, tower: 2, works: 2 } },
     disrupter:  { cost: [0, 3, 4, 3, 0], eats: 2, hp: 7, move: 5, range: 1, min: 1, shots: 1, weapon: 'arc',
                   dmg: { skiff: 1, engineer: 2, gunboat: 2, support: 3, manta: 2, sentinel: 6, disrupter: 3, mothership: 8, leviathan: 8, harbor: 3, tower: 7, works: 6 } },
-    mothership: { cost: [0, 7, 4, 5, 1], eats: 3, hp: 12, move: 2, range: 3, far: 7, min: 2, shots: 1, weapon: 'missile', arcs: true,
+    mothership: { cost: [0, 7, 4, 5, 1], eats: 3, hp: 12, move: 2, range: 3, far: 7, min: 2, shots: 1, weapon: 'drone', arcs: true,
                   dmg: { skiff: 3, engineer: 4, gunboat: 4, support: 4, manta: 2, sentinel: 4, disrupter: 3, mothership: 4, leviathan: 5, harbor: 6, tower: 6, works: 5 } },
     leviathan:  { cost: [0, 9, 4, 4, 4], eats: 4, hp: 20, move: 2, range: 3, min: 1, shots: 2, weapon: 'laser', spots: true,
                   dmg: { skiff: 4, engineer: 6, gunboat: 7, support: 6, manta: 3, sentinel: 5, disrupter: 4, mothership: 6, leviathan: 5, harbor: 6, tower: 5, works: 5 } },
@@ -59,7 +60,7 @@
     rig:          { cost: [0, 5, 0, 0, 0], hp: 8, kind: 'works' },
     factory:      { cost: [0, 7, 4, 0, 0], hp: 12, kind: 'works', uses: [0, 1, 1, 0, 0], makes: 3 },
     concentrator: { cost: [0, 5, 4, 4, 0], hp: 12, kind: 'works', expert: true, uses: [0, 0, 1, 1, 0], makes: 4 },
-    tower:        { cost: [0, 5, 0, 0, 0], hp: 10, kind: 'tower', range: 2, hit: 3, weapon: 'torpedo' },
+    tower:        { cost: [0, 5, 0, 0, 0], hp: 10, kind: 'tower', range: 2, hit: 3, weapon: 'torpedo', wet: true },
     laser:        { cost: [0, 5, 2, 3, 2], hp: 14, kind: 'tower', expert: true, range: 3, hit: 6, land: 4, weapon: 'laser' },
     locks:        { cost: [0, 4, 0, 1, 0], hp: 14, kind: 'tower' },
   };
@@ -77,7 +78,9 @@
   //   0  harbors answer every attack with 2, cannot be armed, and new buildings work at once
   //   1  harbors have to be armed, and new buildings and guns are "fresh" and "fit"
   //      until their owner's next turn: under construction, and of no use yet
-  A.RULES = 1;
+  //   2  the far side of a water tile is 2 edges away instead of 3, "wet" shots go round
+  //      land and never over it, and whoever destroys something gets nothing for it
+  A.RULES = 2;
   A.rulesOf = (st) => st.rules ?? 0;
 
   // Factories and concentrators get better the longer they run: one more a turn
@@ -90,8 +93,12 @@
 
   let map = null, of = {};
   A.G = function (st) {
-    const n = st.players.length, maps = A.mapsOf(st);
-    if (st.seed !== of.seed || st.R !== of.R || n !== of.n || maps !== of.maps) { map = A.board(st.seed, st.R, n, maps); of = { seed: st.seed, R: st.R, n, maps }; }
+    const n = st.players.length, maps = A.mapsOf(st), old = A.rulesOf(st) < 2;
+    if (st.seed !== of.seed || st.R !== of.R || n !== of.n || maps !== of.maps || old !== of.old) {
+      map = A.board(st.seed, st.R, n, maps); of = { seed: st.seed, R: st.R, n, maps, old };
+      // Whatever is worked out from distances is kept on the map, so each way of measuring has its own.
+      if (old) map = map.before ||= { ...map, old, sight: new Map(), cover: null };
+    }
     return map;
   };
   A.isShip = (u) => u.e !== undefined;
@@ -227,10 +234,16 @@
   /** One number for each of those places. */
   const spotId = (G, u) => (u.e !== undefined ? u.e : G.edges.length + (u.v !== undefined ? u.v : G.verts.length + u.tile));
 
-  /** Distance in edges between two things. Touching = 1. */
-  A.shotDist = function (G, from, to) {
+  const sides = (G, u) => (u.e !== undefined ? [u.e] : u.v !== undefined ? G.verts[u.v].e : G.tiles[u.tile].e);
+
+  /** Distance in edges between two things. Touching = 1, and straight across a water tile = 2.
+   *  wet: only through water. */
+  A.shotDist = function (G, from, to, wet) {
+    const dist = wet ? G.wdist : G.vdist;
     let d = 255;
-    for (const a of corners(G, from)) for (const b of corners(G, to)) d = Math.min(d, G.vdist(a, b));
+    for (const a of corners(G, from)) for (const b of corners(G, to)) d = Math.min(d, dist(a, b));
+    // Along the edges it would be 3.
+    if (d === 2 && !G.old) { const far = sides(G, to); if (sides(G, from).some((e) => G.across[e].some((f) => far.includes(f)))) return 2; }
     return d + 1;
   };
 
@@ -252,6 +265,20 @@
     return ok;
   };
 
+  /** Does anything stop this weapon on the way to something in range? */
+  A.open = (G, S, from, to) => S.arcs || (S.wet && !G.old ? A.shotDist(G, from, to, true) <= S.range : A.clear(G, from, to, S.weapon === 'torpedo'));
+
+  /** The corners a wet shot turns at. None if it can go straight. */
+  A.course = function (G, from, to) {
+    if (A.clear(G, from, to, true)) return [];
+    let best = null;
+    for (const a of corners(G, from)) for (const b of corners(G, to)) if (!best || G.wdist(a, b) < G.wdist(...best)) best = [a, b];
+    const list = [best[0]];
+    if (G.wdist(...best) > 3) return [];
+    while (list.at(-1) !== best[1]) list.push(G.verts[list.at(-1)].n.find((v) => G.wdist(v, best[1]) < G.wdist(list.at(-1), best[1]) && G.wdist(v, list.at(-1)) === 1));
+    return list;
+  };
+
   /** Damage one shot does. Zero when this weapon cannot touch that target at all. */
   A.damage = function (G, u, target) {
     if (!A.isShip(u)) return A.spec(u)[A.isShip(target) ? 'hit' : 'land'] || 0;
@@ -261,7 +288,7 @@
     return S.dmg[A.STRUCTS[target.type].kind] || 0;
   };
 
-  /** Is a friendly Sentinel or Leviathan close enough to guide missiles in? */
+  /** Is a friendly Sentinel or Leviathan close enough to guide drones in? */
   A.spotted = (st, u, target) => st.ships.some((s) => s.p === u.p && s.id !== u.id && A.SHIPS[s.type].spots && A.shotDist(A.G(st), s, target) <= A.SPOT);
 
   /** 'ok', 'far', 'blocked' or 'never', for a ship firing from edge e or a tower from where it stands. */
@@ -272,7 +299,7 @@
     const d = A.shotDist(G, from, target);
     if (d < (S.min || 1) || d > (S.far || S.range)) return 'far';
     if (d > S.range && !A.spotted(st, u, target)) return 'far';
-    return S.arcs || A.clear(G, from, target, S.weapon === 'torpedo') ? 'ok' : 'blocked';
+    return A.open(G, S, from, target) ? 'ok' : 'blocked';
   };
 
   /** Damage the target would deal back if it survives. Nobody answers a Manta they cannot see, or a tower.
@@ -283,7 +310,7 @@
     if (!A.sees(st, target.p, me)) return 0;
     if (!A.isShip(target)) {
       const T = A.spec(target);
-      return T.ret && A.shotDist(G, me, target) <= T.range && A.clear(G, me, target, T.weapon === 'torpedo') ? T.ret : 0;
+      return T.ret && A.shotDist(G, me, target) <= T.range && A.clear(G, me, target) ? T.ret : 0;
     }
     if (A.aimAt(st, target, me) !== 'ok') return 0;
     return Math.ceil(A.damage(G, target, me) / 2);
@@ -382,7 +409,8 @@
     if (target.hp > 0) return;
     const isShip = A.isShip(target), list = isShip ? st.ships : st.structs;
     list.splice(list.indexOf(target), 1);
-    const loot = by < 0 ? [] : A.salvage(target);
+    // The wreck goes to the bottom with everything in it.
+    const loot = by < 0 || A.rulesOf(st) > 1 ? [] : A.salvage(target);
     loot.forEach((n, i) => (st.players[by].res[i] += n));
     if (by >= 0) st.players[by].kills++;
     st.players[target.p].lost++;

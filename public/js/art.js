@@ -154,6 +154,14 @@
       shape(c, CONCRETE, disc(-19, 0, 6)); shape(c, GLOW, disc(-19, 0, 3.2), 1.4);
     },
   };
+  /** One of a Mothership's drones: two engines, a pod between them, and a gun. */
+  A.drawDrone = function (c, p, t = 0) {
+    const k = A.COLORS[p];
+    halo(c, -8, 0, 9, NANO, 0.55 + 0.25 * Math.sin(t));
+    shape(c, DARK, poly(-3, -9, 6, -10, 8, -7, -3, -4), 1.6); shape(c, DARK, poly(-3, 9, 6, 10, 8, 7, -3, 4), 1.6);
+    shape(c, k.main, poly(11, 0, 2, -5, -8, -4, -5, 0, -8, 4, 2, 5), 2);
+    shape(c, NANO, disc(2, 0, 2.2), 1.2);
+  };
   A.drawShip = (c, type, p, t = 0) => SHIPS[type](c, A.COLORS[p], t);
 
   function pad(c, k, r) {

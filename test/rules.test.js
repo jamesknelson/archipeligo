@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import A from './load.js';
 const make = (seed = 5, n = 2, R = 4) => A.newGame({ seed, R, players: Array.from({ length: n }, () => ({ kind: 'ai', level: 2 })) });
 const rich = (st) => { st.players.forEach((p) => (p.res = [90, 90, 90, 90, 90])); return st; };
+const plain = (o) => JSON.parse(JSON.stringify(o));
 const harbor = (st, p) => A.harbors(st, p)[0];
 const navOf = (G, tile) => G.tiles[tile].e.filter((e) => G.edges[e].nav);
 const near = (st, ship, d = 1) => [...A.reach(st, ship, d)].find(([, r]) => r.stop && r.d === d)[0];
@@ -412,8 +413,8 @@ test('lasers burn buildings as well, launchers only reach ships and only over wa
   for (const a of G.tiles) if (A.fits(G, 'tower', a.i)) for (const e of G.edges) {
     const foe = { id: 901, p: 1, type: 'gunboat', e: e.i }, u = { p: 0, type: 'tower', tile: a.i };
     if (!e.nav || A.shotDist(G, u, foe) > 2) continue;
-    const land = !A.clear(G, u, foe, true); some += land;
-    assert.equal(A.aimAt(st, u, foe), land ? 'blocked' : 'ok');
+    const dry = A.shotDist(G, u, foe, true) > 2; some += dry;
+    assert.equal(A.aimAt(st, u, foe), dry ? 'blocked' : 'ok');
   }
   assert(some > 0);
   assert(G.tiles.filter((x) => A.fits(G, 'tower', x.i)).every((x) => x.land && navOf(G, x.i).length), 'launchers stand on the coast');
@@ -474,8 +475,8 @@ test('Support ships mend what is near them', () => {
   round(); assert.equal(a.hp, 7);
 });
 
-test('mountains stop everything but missiles; land stops torpedoes', () => {
-  let rock = 0, dry = 0;
+test('mountains stop everything but drones; the far side of a water tile is closer than that of land', () => {
+  let rock = 0, dry = 0, wet = 0;
   for (let seed = 1; seed <= 6; seed++) {
     const st = make(seed), G = A.G(st);
     st.ships = [];
@@ -487,10 +488,45 @@ test('mountains stop everything but missiles; land stops torpedoes', () => {
       assert.equal(A.clear(G, { e: a }, foe), !across.mount);
       assert.equal(A.clear(G, { e: a }, foe, true), !across.land);
       if (across.mount) { rock++; assert.equal(aim('mothership'), 'ok'); assert.equal(aim('leviathan'), 'blocked'); }
-      if (across.land) dry++;
+      // The way round takes 3 edges. Only over water is there a shorter one.
+      assert.equal(A.shotDist(G, { e: a }, foe), across.land ? 3 : 2);
+      for (const type of ['gunboat', 'sentinel', 'manta']) assert.equal(aim(type), across.land ? 'far' : 'ok', type);
+      if (across.land) dry++; else wet++;
+      // The same from a building on one side to the other, which is what a harbor's cannon needs.
+      const [port, shore] = [a, b].map((e) => G.edges[e].t.find((t) => t !== across.i));
+      if (!across.land && port !== undefined && shore !== undefined) {
+        assert.equal(A.shotDist(G, { tile: port }, foe), 2);
+        assert.equal(A.aimAt(st, { p: 0, type: 'harbor', gun: 1, tile: port }, foe), 'ok');
+        assert.equal(A.shotDist(G, { tile: port }, { tile: shore }), 2);
+      }
     }
   }
-  assert(rock > 5 && dry > rock);
+  assert(rock > 5 && dry > rock && wet > dry);
+});
+
+test('torpedoes go through water only: round land, never over it', () => {
+  let over = 0, round = 0;
+  for (let seed = 1; seed <= 6; seed++) {
+    const st = make(seed), G = A.G(st), nav = G.edges.filter((e) => e.nav);
+    st.ships = [];
+    for (const a of nav) for (const b of nav) {
+      if (a === b || A.shotDist(G, { e: a.i }, { e: b.i }) !== 2) continue;
+      const aim = (type) => A.aimAt(st, { id: 901, p: 0, type, e: a.i }, { id: 900, p: 1, type: 'gunboat', e: b.i });
+      // Is there an edge of water, or a tile of it, between the two?
+      const link = G.edges.filter((e) => [[e.a, e.b], [e.b, e.a]].some(([x, y]) => [a.a, a.b].includes(x) && [b.a, b.b].includes(y)));
+      const swims = link.some((e) => e.nav) || G.across[a.i].includes(b.i);
+      for (const type of ['sentinel', 'manta']) assert.equal(aim(type), swims ? 'ok' : 'blocked', type);
+      if (!swims) { over++; if (link.some((e) => e.t.every((t) => !G.tiles[t].mount))) assert.notEqual(aim('gunboat'), 'far', 'a cannon shoots over it'); }
+      // What is drawn follows the water too.
+      const way = swims && A.course(G, { e: a.i }, { e: b.i });
+      if (way && way.length) {
+        round++;
+        assert([a.a, a.b].includes(way[0]) && [b.a, b.b].includes(way.at(-1)));
+        for (let i = 1; i < way.length; i++) assert(nav.some((e) => way.includes(e.a) && way.includes(e.b) && [e.a, e.b].includes(way[i - 1]) && [e.a, e.b].includes(way[i])));
+      }
+    }
+  }
+  assert(over > 20 && round > 20, `${over} ${round}`);
 });
 
 test('hungry fleets take growing damage, fed ones recover', () => {
@@ -508,7 +544,7 @@ test('hungry fleets take growing damage, fed ones recover', () => {
   s.hp = 1; assert(round().some((e) => e.t === 'destroy' && e.by === -1)); assert(!st.ships.includes(s));
 });
 
-test('combat matches its preview, with return fire and salvage', () => {
+test('combat matches its preview, with return fire, and nobody gets anything for a wreck', () => {
   const st = make(), [a, b] = st.ships;
   a.type = 'sentinel'; a.hp = 10; a.shots = 1; b.type = 'manta'; b.hp = 7; b.e = away(st, a.e, 1);
   assert.deepEqual(A.preview(st, a, b), { deal: 6, kill: false, take: 1 });
@@ -516,10 +552,14 @@ test('combat matches its preview, with return fire and salvage', () => {
   assert.equal(b.hp, 1); assert.equal(a.hp, 9);
   assert.throws(() => A.apply(st, { t: 'attack', ship: a.id, target: b.id }), 'one shot a turn');
   a.shots = 1;
-  const before = st.players[0].res.slice();
+  const before = plain(st);
   A.apply(st, { t: 'attack', ship: a.id, target: b.id });
   assert(!st.ships.includes(b));
-  assert.deepEqual(st.players[0].res, before.map((n, i) => n + Math.floor(A.SHIPS.manta.cost[i] / 2)));
+  assert.deepEqual(st.players.map((p) => p.res), before.players.map((p) => p.res));
+  // In a game from before, half of it.
+  before.rules = 1; before.structs.forEach((s) => { if (s.type === 'harbor') s.gun = 0; });
+  A.apply(before, { t: 'attack', ship: a.id, target: b.id });
+  assert.deepEqual(before.players[0].res, st.players[0].res.map((n, i) => n + Math.floor(A.SHIPS.manta.cost[i] / 2)));
 });
 
 test('every big ship has something cheaper that beats it', () => {

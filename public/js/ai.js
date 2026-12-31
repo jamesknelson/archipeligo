@@ -192,7 +192,7 @@
   /** How much water a launcher on this tile would command. It never changes, so work it out once. */
   function cover(G, tile) {
     G.cover ||= new Map();
-    if (!G.cover.has(tile)) G.cover.set(tile, G.edges.filter((e) => e.nav && A.shotDist(G, { tile }, { e: e.i }) <= A.STRUCTS.tower.range && A.clear(G, { tile }, { e: e.i }, true)).length);
+    if (!G.cover.has(tile)) G.cover.set(tile, G.edges.filter((e) => e.nav && A.shotDist(G, { tile }, { e: e.i }) <= A.STRUCTS.tower.range && A.open(G, A.STRUCTS.tower, { tile }, { e: e.i })).length);
     return G.cover.get(tile);
   }
   const yieldAt = (c, type, tile) => A.yieldOf(c.G, { type, tile });
@@ -422,7 +422,7 @@
         if (main) w += c.W.main * c.L.bold;
         for (const [e] of far) {
           const d = A.shotDist(c.G, { e }, t);
-          if (d >= S.min && d <= range && (S.arcs || A.clear(c.G, { e }, t, S.weapon === 'torpedo'))) aim(e, w, undefined, main ? 0.55 : 1);
+          if (d >= S.min && d <= range && A.open(c.G, S, { e }, t)) aim(e, w, undefined, main ? 0.55 : 1);
         }
       }
     }

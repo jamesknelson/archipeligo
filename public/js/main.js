@@ -1173,7 +1173,7 @@
         <div class="list">${A.STRUCT_TYPES.map((t) => item('struct', t, [T('hull') + ' ' + A.STRUCTS[t].hp]) + (t === 'harbor' ? [1, 2].map(gunItem).join('') : '')).join('')}</div>
         <h3>${T('h_ships')}</h3><p>${T('h_ships1')}</p><p>${T('h_sub', { n: A.SHIPS.sentinel.sonar, m: A.STRUCTS.harbor.sonar })}</p><p>${T('h_ships2', { n: A.STRUCTS.harbor.heals })}</p><p>${T('h_up')}</p>
         <div class="list">${A.SHIP_TYPES.map((t) => { const s = A.SHIPS[t]; return item('ship', t, [s.from && T('madeOf', { x: T(s.from) }), T('hull') + ' ' + s.hp, T('move') + ' ' + s.move, s.weapon ? reach(s) : s.shots && T('jobs', { n: s.shots, m: s.shots }), T('eats', { n: s.eats })]); }).join('')}</div>
-        <h3>${T('h_water')}</h3><p>${T('h_water1')}</p><p>${T('h_block')}</p>
+        <h3>${T('h_water')}</h3><p>${T('h_water1')}</p><p>${T('h_block')}</p><p>${T('h_range')}</p>
         <h3>${T('h_dmg')}</h3>
         <table class="dmg"><tr><th></th>${cols.map((t) => `<th><img src="${sample[t] ? A.thumb('struct', sample[t], 1) : A.thumb('ship', t, 1)}" alt="${T({ harbor: 'harbor', tower: 'kTower', works: 'kWorks' }[t] || t)}"></th>`).join('')}</tr>
         ${A.SHIP_TYPES.filter((a) => A.SHIPS[a].weapon && !same(a)).map((a) => `<tr><td><img src="${A.thumb('ship', a, 0)}" alt="${T(a)}"></td>${cols.map((b) => { const n = A.SHIPS[a].dmg[b]; return `<td class="${n >= 5 ? 'hi' : n <= 1 ? 'lo' : ''}">${n}</td>`; }).join('')}</tr>`).join('')}</table><p>${T('h_dmg1')}</p>

@@ -207,6 +207,7 @@
   function trim(s, u) {
     s.off = u.on === false || !!u.fresh; s.lvl = u.on !== undefined ? A.level(u) : 0; s.gun = u.fired !== undefined; s.loaded = u.fired === false; s.up = !!u.up;
     s.arms = u.gun || 0; s.fresh = !!u.fresh; s.fit = !!u.fit; s.max = A.maxHp(u);
+    s.at = { e: u.e, v: u.v, tile: u.tile };
   }
   /** Decide which Mantas the person at the screen can see. */
   function look() {
@@ -253,6 +254,11 @@
     }
   }
 
+  /** The water a torpedo throws up. */
+  function plume(x, y) {
+    for (let i = 0; i < 9; i++) addFx('bit', 0.4 + Math.random() * 0.35, { x: x + (Math.random() - 0.5) * 16, y, dx: (Math.random() - 0.5) * 34, dy: -22 - Math.random() * 40, r: 4 + Math.random() * 5, color: i % 3 ? '#cfe6df' : '#fff' });
+  }
+
   /** Bring something into view if it is off to the side. */
   R.show = function (x, y) {
     const p = R.toScreen(x, y), m = 50;
@@ -277,7 +283,7 @@
       const end = mooring(ev.path[ev.path.length - 1].e, s.low), was = s.seen;
       look();
       // Nothing to show of a Manta that slips from one hiding place to another.
-      if (!was && !s.seen) { s.x = end.x; s.y = end.y; return; }
+      if (!was && !s.seen) { s.x = end.x; s.y = end.y; s.at = { e: ev.path.at(-1).e }; return; }
       const after = s.seen;
       s.seen = true;
       if (R.show(end.x, end.y)) await wait(0.35);
@@ -288,17 +294,22 @@
       s.anim = { pts, t0: now(), dur };
       sfx('move');
       await wait(dur * R.speed);
-      s.anim = null; s.x = end.x; s.y = end.y; s.seen = after;
+      s.anim = null; s.x = end.x; s.y = end.y; s.seen = after; s.at = { e: ev.path.at(-1).e };
     } else if (ev.t === 'shot') {
       look();
       const a = spritePos(ev.from), b = spritePos(ev.to), target = sprites.get(ev.to), from = sprites.get(ev.from);
       if (!a || !b) return;
       if (R.show(b.x, b.y)) await wait(0.35);
       if (from) a.y -= from.type === 'laser' ? 30 : from.arms ? [0, 10, 26][from.arms] : 0;
-      const dur = { scrapgun: 0.24, cannon: 0.32, torpedo: 0.5, laser: 0.6, missile: 0.8, depth: 0.5, arc: 0.4 }[ev.weapon];
-      addFx('shot', dur * Math.min(R.speed, 1.6) / R.speed, { a, b, weapon: ev.weapon });
-      sfx(ev.weapon);
+      const dur = { scrapgun: 0.24, cannon: 0.32, torpedo: 0.6, seeker: 0.7, laser: 0.7, drone: 1.7, arc: 0.4 }[ev.weapon];
+      const wet = ev.weapon === 'torpedo' || ev.weapon === 'seeker', shot = { a, b, weapon: ev.weapon, color: from && st.players[from.p].color };
+      // Round the land, if there is any in between.
+      if (wet) shot.way = route(a, from && target ? A.course(G, from.at, target.at).map(V) : [], b);
+      addFx('shot', dur * Math.min(R.speed, 1.6) / R.speed, shot);
+      sfx(ev.weapon, 1 / R.speed);
       await wait(dur);
+      if (ev.weapon === 'drone') addFx('shot', 0.9, { ...shot, home: true });
+      if (wet) plume(b.x, b.y);
       if (from && from.gun) from.loaded = false;
       if (target) { target.hp = ev.hp; target.flash = now(); const u = A.find(st, ev.to); if (u) trim(target, u); }
       boom(b.x, b.y, false);
@@ -539,8 +550,7 @@
     } else if (f.kind === 'shot') drawShot(f, k);
   }
 
-  function drawShot({ a, b, weapon }, k) {
-    const x = a.x + (b.x - a.x) * k, y = a.y + (b.y - a.y) * k, ang = Math.atan2(b.y - a.y, b.x - a.x);
+  function drawShot({ a, b, weapon, way, color, home }, k) {
     const dash = (from, to, color, w) => {
       const p = (f) => [a.x + (b.x - a.x) * Math.max(0, Math.min(1, f)), a.y + (b.y - a.y) * Math.max(0, Math.min(1, f))];
       ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(...p(from)); ctx.lineTo(...p(to));
@@ -571,26 +581,82 @@
       }
       ctx.globalAlpha = 1;
     }
-    if (weapon === 'missile') for (let i = 0; i < 3; i++) {
-      const at = (q) => ({ x: a.x + (b.x - a.x) * q + Math.sin(q * Math.PI) * (i - 1) * 26, y: a.y + (b.y - a.y) * q - Math.sin(q * Math.PI) * (62 + i * 12) });
-      const q = Math.min(1, k * 1.25 - i * 0.11);
-      if (q <= 0 || q >= 1) continue;
-      for (let j = 1; j < 7; j++) if (q - j * 0.035 > 0) { const s = at(q - j * 0.035); ctx.beginPath(); ctx.arc(s.x, s.y, 2.5 + j * 0.8, 0, TAU); ctx.fillStyle = `rgba(205,200,185,${0.5 - j * 0.07})`; ctx.fill(); }
-      const p = at(q), n = at(Math.min(1, q + 0.02));
-      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(Math.atan2(n.y - p.y, n.x - p.x));
-      ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(4, -4); ctx.lineTo(-9, -4); ctx.lineTo(-9, 4); ctx.lineTo(4, 4); ctx.closePath(); ctx.fillStyle = '#d9d2bd'; ctx.fill(); ctx.strokeStyle = A.INK; ctx.lineWidth = 2.4; ctx.stroke();
-      ctx.restore();
+    if (weapon === 'drone') for (let i = 0; i < DRONES; i++) flyDrone(i, a, b, k, home, color);
+    if (weapon === 'torpedo') swim(way, k, 0, 1, '#d98f4e');
+    // A pair that weaves along, with a glowing nose.
+    if (weapon === 'seeker') for (const i of [0, 1]) swim(way, Math.min(1, k * 1.12 - i * 0.12), (i ? -8 : 8) * Math.sin(k * Math.PI) * (1 + 0.5 * Math.sin(k * 14)), 0.72, '#a4532c', '#7fe3ff');
+  }
+
+  /** The way from a to b past some corners, cutting each of them a little: 0..1 -> where, and heading where. */
+  function route(a, corners, b) {
+    const n = Math.max(1, corners.length), mid = (p, q) => ({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
+    const turns = corners.length ? corners : [mid(a, b)], stops = [a, ...turns.slice(1).map((c, i) => mid(turns[i], c)), b];
+    return (q) => {
+      const f = Math.max(0, Math.min(1, q)) * n, i = Math.min(n - 1, Math.floor(f)), k = f - i, p = stops[i], c = turns[i], r = stops[i + 1];
+      return {
+        x: (1 - k) * (1 - k) * p.x + 2 * k * (1 - k) * c.x + k * k * r.x, y: (1 - k) * (1 - k) * p.y + 2 * k * (1 - k) * c.y + k * k * r.y,
+        ang: Math.atan2((1 - k) * (c.y - p.y) + k * (r.y - c.y), (1 - k) * (c.x - p.x) + k * (r.x - c.x)),
+      };
+    };
+  }
+
+  /** A torpedo with a trail of bubbles. off = how far to the side of its way. */
+  function swim(way, k, off, size, color, nose) {
+    if (k <= 0 || k >= 1) return;
+    const at = (q) => { const p = way(q); return { x: p.x - Math.sin(p.ang) * off, y: p.y + Math.cos(p.ang) * off, ang: p.ang }; };
+    for (let i = 1; i < 8; i++) {
+      const q = k - i * 0.045;
+      if (q <= 0) break;
+      const p = at(q), side = Math.sin(k * 30 + i * 2) * 3;
+      ctx.beginPath(); ctx.arc(p.x - Math.sin(p.ang) * side, p.y + Math.cos(p.ang) * side, (4.6 - i * 0.4) * size, 0, TAU);
+      ctx.fillStyle = `rgba(235,255,255,${0.75 - i * 0.09})`; ctx.fill();
     }
-    if (weapon === 'depth') for (const i of [-1, 1]) {
-      const h = Math.sin(k * Math.PI) * 42, px = x + i * 8 * Math.sin(k * Math.PI);
-      ctx.fillStyle = 'rgba(4,8,10,.45)'; ctx.beginPath(); ctx.ellipse(px, y, 6, 4, 0, 0, TAU); ctx.fill(); ball(px, y - h, 6, '#a4532c');
+    const p = at(k);
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.ang); ctx.scale(size, size);
+    ctx.beginPath(); ctx.moveTo(-12, -6); ctx.lineTo(-6, 0); ctx.lineTo(-12, 6); ctx.lineJoin = 'round'; ctx.strokeStyle = A.INK; ctx.lineWidth = 3; ctx.stroke();
+    ctx.beginPath(); ctx.roundRect(-10, -4, 20, 8, 4); ctx.fillStyle = color; ctx.fill(); ctx.strokeStyle = A.INK; ctx.lineWidth = 2.6; ctx.stroke();
+    if (nose) { ctx.beginPath(); ctx.arc(7, 0, 2.6, 0, TAU); ctx.fillStyle = nose; ctx.fill(); }
+    ctx.restore();
+  }
+
+  /* A Mothership's drones: out to the target, round it while they shoot, and home. */
+  const DRONES = 4, OUT = 0.36, BOLTS = 4;
+  /** Where one of them is on its rounds, a little above the target. */
+  const circling = (i, b, k) => {
+    const turn = i % 2 ? -1 : 1, w = (i * TAU) / DRONES + 0.5 + turn * (k - OUT) * 9.5, r = 38 + Math.sin(k * 11 + i * 2) * 8;
+    return { x: b.x + Math.cos(w) * r, y: b.y - 14 + Math.sin(w) * r * 0.72 };
+  };
+  function flyDrone(i, a, b, k, home, color) {
+    const at = (k) => {
+      if (home) {
+        // Every one of them peels off by itself, and shrinks onto the deck.
+        const q = Math.max(0, Math.min(1, k * 1.25 - i * 0.08)), from = circling(i, b, 1), e = q * q * (3 - 2 * q), s = i % 2 ? 1 : -1;
+        const c = { x: (a.x + from.x) / 2 + s * (a.y - from.y) * 0.22, y: (a.y + from.y) / 2 - s * (a.x - from.x) * 0.22 - 30 };
+        return { x: (1 - e) * (1 - e) * from.x + 2 * e * (1 - e) * c.x + e * e * a.x, y: (1 - e) * (1 - e) * from.y + 2 * e * (1 - e) * c.y + e * e * a.y, up: Math.min(1, (1 - q) * 4) };
+      }
+      const start = i * 0.045, q = (k - start) / (OUT - start);
+      if (q >= 1) return { ...circling(i, b, k), up: 1 };
+      if (q <= 0) return { ...a, up: 0 };
+      // It joins the circle already flying the way it will go round.
+      const to = circling(i, b, OUT), on = circling(i, b, OUT + 0.02), len = Math.hypot(on.x - to.x, on.y - to.y) || 1, e = q * (0.6 + 0.4 * q);
+      const c = { x: to.x - ((on.x - to.x) / len) * 80, y: to.y - ((on.y - to.y) / len) * 80 - 20 };
+      return { x: (1 - e) * (1 - e) * a.x + 2 * e * (1 - e) * c.x + e * e * to.x, y: (1 - e) * (1 - e) * a.y + 2 * e * (1 - e) * c.y + e * e * to.y, up: Math.min(1, q * 4) };
+    };
+    const p = at(k), n = at(k + 0.012);
+    if (p.up <= 0) return;
+    ctx.fillStyle = `rgba(4,8,10,${0.35 * p.up})`; ctx.beginPath(); ctx.ellipse(p.x + 3, p.y + 20 * p.up, 8 * p.up, 4 * p.up, 0, 0, TAU); ctx.fill();
+    if (!home && k > OUT) {
+      const f = ((k - OUT) / (1 - OUT)) * BOLTS - (i * 0.8) / DRONES, q = (f - Math.floor(f)) / 0.42;
+      if (f > 0 && q < 1) {
+        const hit = { x: b.x + Math.sin(i * 5 + Math.floor(f) * 3) * 9, y: b.y + Math.cos(i * 3 + Math.floor(f) * 5) * 7 }, on = (u) => [p.x + (hit.x - p.x) * u, p.y + (hit.y - p.y) * u];
+        ctx.lineCap = 'round';
+        for (const [w, col] of [[8, A.INK], [4.5, A.RES_COLORS[3]], [1.8, '#fff']]) { ctx.beginPath(); ctx.moveTo(...on(Math.max(0, q - 0.35))); ctx.lineTo(...on(Math.min(1, q + 0.15))); ctx.strokeStyle = col; ctx.lineWidth = w; ctx.stroke(); }
+        if (q > 0.7) { ctx.beginPath(); ctx.arc(...on(1), 9 * (1.3 - q), 0, TAU); ctx.fillStyle = '#ffe3f1'; ctx.fill(); }
+      }
     }
-    if (weapon === 'torpedo') {
-      ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
-      for (let i = 1; i < 5; i++) { ctx.beginPath(); ctx.arc(-10 - i * 8, Math.sin(k * 30 + i) * 3, 4.5 - i * 0.7, 0, TAU); ctx.fillStyle = `rgba(235,255,255,${0.8 - i * 0.15})`; ctx.fill(); }
-      ctx.beginPath(); ctx.roundRect(-10, -4, 20, 8, 4); ctx.fillStyle = '#d98f4e'; ctx.fill(); ctx.strokeStyle = A.INK; ctx.lineWidth = 2.6; ctx.stroke();
-      ctx.restore();
-    }
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(Math.atan2(n.y - p.y, n.x - p.x)); ctx.scale(p.up, p.up);
+    A.drawDrone(ctx, color, k * 40 + i);
+    ctx.restore();
   }
 
   function draw(t) {
@@ -639,6 +705,9 @@
         ctx.beginPath(); ctx.arc(s.x, s.y, 27 + wide, 0, TAU); ctx.lineWidth = 3; ctx.strokeStyle = `rgba(255,255,255,${0.55 + 0.35 * Math.sin(t * 3)})`; ctx.stroke();
       }
     }
+    // Torpedoes run beneath everything.
+    fx = fx.filter((f) => t - f.t0 < f.dur);
+    for (const f of fx) if (f.way) drawFx(f, t);
     for (const s of builds) if (s.type !== 'locks') drawSprite(s, t);
     for (const s of ships) drawSprite(s, t);
     for (const s of builds) if (s.type === 'locks') drawSprite(s, t);
@@ -671,8 +740,7 @@
       ctx.lineCap = 'round';
       for (const [col, w] of [[A.INK, 8], ['#a9a08c', 3.5]]) { ctx.strokeStyle = col; ctx.lineWidth = w; ctx.beginPath(); ctx.arc(p.x, p.y, 25, 0, TAU); ctx.moveTo(p.x - 17.5, p.y - 17.5); ctx.lineTo(p.x + 17.5, p.y + 17.5); ctx.stroke(); }
     }
-    fx = fx.filter((f) => t - f.t0 < f.dur);
-    for (const f of fx) drawFx(f, t);
+    for (const f of fx) if (!f.way) drawFx(f, t);
     weather(clock);
   }
 

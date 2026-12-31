@@ -229,18 +229,25 @@
     if (choosy && !tiles.some((t) => t.res[SCRAP] >= 3)) return null;
     if (even && !anyOil && !mixed(G)) return null;
 
-    // Distances between vertices along edges, for weapon ranges.
-    const N = verts.length, dist = new Uint8Array(N * N).fill(255), q = new Int32Array(N);
-    for (let s = 0; s < N; s++) {
-      let h = 0, tl = 0;
-      q[tl++] = s; dist[s * N + s] = 0;
-      while (h < tl) {
-        const v = q[h++], dv = dist[s * N + v];
-        for (const w of verts[v].n) if (dist[s * N + w] === 255) { dist[s * N + w] = dv + 1; q[tl++] = w; }
-      }
-    }
-    G.vdist = (a, b) => dist[a * N + b];
+    // Distances between vertices along edges, for weapon ranges: along any edge, and along water only.
     G.ends = edges.map((e) => [e.a, e.b]);
+    const N = verts.length, distances = (use) => {
+      const dist = new Uint8Array(N * N).fill(255), q = new Int32Array(N);
+      const next = verts.map((v) => v.e.filter((e) => use(edges[e])).map((e) => edges[e].a + edges[e].b - v.i));
+      for (let s = 0; s < N; s++) {
+        let h = 0, tl = 0;
+        q[tl++] = s; dist[s * N + s] = 0;
+        while (h < tl) {
+          const v = q[h++], dv = dist[s * N + v];
+          for (const w of next[v]) if (dist[s * N + w] === 255) { dist[s * N + w] = dv + 1; q[tl++] = w; }
+        }
+      }
+      return (a, b) => dist[a * N + b];
+    };
+    G.vdist = distances(() => true);
+    G.wdist = distances((e) => e.nav);
+    // For every edge, those straight across a water tile from it.
+    G.across = edges.map((e) => e.t.filter((t) => !tiles[t].land).map((t) => tiles[t].e[(tiles[t].e.indexOf(e.i) + 3) % 6]));
     G.sight = new Map();
     return G;
   }
