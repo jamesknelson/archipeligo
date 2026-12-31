@@ -51,11 +51,10 @@
   A.spent = (u) => { const X = A.spec(u); return X.from ? X.cost.map((c, r) => c + A.SHIPS[X.from].cost[r]) : X.cost; };
   A.SPOT = 3;
 
-  // "hit" is what a tower does to any ship, "land" what it does to any building,
-  // and "ret" what a harbor answers every attack with: a tower only has its one shot. "expert" takes an Engineer.
+  // "hit" is what a tower does to any ship, and "land" what it does to any building. "expert" takes an Engineer.
   // "gap" is how many tiles have to lie between two harbors of the same player.
   A.STRUCTS = {
-    harbor:       { cost: [0, 10, 3, 0, 0], hp: 22, kind: 'harbor', range: 2, ret: 2, weapon: 'cannon', income: [3, 1, 0, 0, 0], sonar: 2, heals: 3, gap: 2 },
+    harbor:       { cost: [0, 10, 3, 0, 0], hp: 22, kind: 'harbor', income: [3, 1, 0, 0, 0], sonar: 2, heals: 3, gap: 2 },
     harvester:    { cost: [0, 3, 0, 0, 0], hp: 6, kind: 'works' },
     rig:          { cost: [0, 5, 0, 0, 0], hp: 8, kind: 'works' },
     factory:      { cost: [0, 7, 4, 0, 0], hp: 12, kind: 'works', uses: [0, 1, 1, 0, 0], makes: 3 },
@@ -66,6 +65,20 @@
   };
   A.STRUCT_TYPES = Object.keys(A.STRUCTS);
   A.KINDS = ['harbor', 'tower', 'works'];
+
+  // What a harbor can be armed with, one after the other. It then has one shot a round, like a tower.
+  A.GUNS = [
+    null,
+    { cost: [0, 4, 2, 2, 0], range: 2, hit: 4, weapon: 'cannon' },
+    { cost: [0, 4, 2, 3, 2], range: 3, hit: 6, land: 4, weapon: 'laser' },
+  ];
+
+  // Which rules a game goes by. It keeps the ones it was started with.
+  //   0  harbors answer every attack with 2, cannot be armed, and new buildings work at once
+  //   1  harbors have to be armed, and new buildings and guns are "fresh" and "fit"
+  //      until their owner's next turn: under construction, and of no use yet
+  A.RULES = 1;
+  A.rulesOf = (st) => st.rules ?? 0;
 
   // Factories and concentrators get better the longer they run: one more a turn
   // after every RAMP turns, up to TOP. Being hit costs them a level.
@@ -82,13 +95,16 @@
     return map;
   };
   A.isShip = (u) => u.e !== undefined;
-  A.spec = (u) => (A.isShip(u) ? A.SHIPS : A.STRUCTS)[u.type];
+  const bare = A.STRUCTS.harbor, before = { ...bare, range: 2, ret: 2, weapon: 'cannon' };
+  const armed = A.GUNS.map((gun, n) => ({ ...bare, ...gun, cost: bare.cost.map((c, r) => A.GUNS.slice(1, n + 1).reduce((sum, g) => sum + g.cost[r], c)) }));
+  /** The table entry for something on the map. A harbor's includes its gun. */
+  A.spec = (u) => (A.isShip(u) ? A.SHIPS[u.type] : u.type !== 'harbor' ? A.STRUCTS[u.type] : u.gun === undefined ? before : armed[u.gun]);
   A.maxHp = (u) => A.spec(u).hp;
   A.find = (st, id) => st.ships.find((s) => s.id === id) || st.structs.find((s) => s.id === id);
 
   A.newGame = function ({ seed, R, players }) {
     const st = {
-      v: 4, seed, R, maps: A.MAPS, cur: 0, round: 1, nextId: 1, winner: -1,
+      v: 4, seed, R, maps: A.MAPS, rules: A.RULES, cur: 0, round: 1, nextId: 1, winner: -1,
       ships: [], structs: [],
       players: players.map((p, i) => ({
         name: p.name || '', kind: p.kind, level: p.level ?? 1, lang: p.lang || 'en',
@@ -98,7 +114,7 @@
     };
     const G = A.G(st);
     G.starts.forEach((tile, p) => {
-      st.structs.push(makeStruct(st, p, 'harbor', tile));
+      st.structs.push(makeStruct(st, p, 'harbor', tile, true));
       st.ships.push(makeShip(st, p, 'skiff', G.slips[p], true));
     });
     return st;
@@ -108,11 +124,15 @@
     const S = A.SHIPS[type];
     return { id: st.nextId++, p, type, e, hp: S.hp, mp: ready ? S.move : 0, shots: ready ? S.shots : 0, up: false };
   }
-  function makeStruct(st, p, type, at) {
+  function makeStruct(st, p, type, at, ready) {
     const T = A.STRUCTS[type], s = { id: st.nextId++, p, type, [type === 'locks' ? 'v' : 'tile']: at, hp: T.hp };
     // Like a new ship, a new tower is not ready until its owner's next turn.
     if (T.hit) Object.assign(s, { auto: true, fired: true });
     if (T.uses) Object.assign(s, { on: true, run: 0 });
+    if (A.rulesOf(st)) {
+      if (type === 'harbor') s.gun = 0;
+      if (!ready) s.fresh = true;
+    }
     return s;
   }
 
@@ -125,6 +145,10 @@
   A.buildingAt = (st, tile) => st.structs.find((s) => s.tile === tile);
   A.canPay = (st, p, cost) => cost.every((c, i) => st.players[p].res[i] >= c);
   A.harbors = (st, p) => st.structs.filter((s) => s.p === p && s.type === 'harbor');
+  /** Those that are finished: only they can launch ships and build around themselves. */
+  A.ports = (st, p) => A.harbors(st, p).filter((s) => !s.fresh);
+  /** The next gun for this harbor, unless it has them all or is being worked on. */
+  A.nextGun = (s) => (s.type === 'harbor' && s.gun !== undefined && !s.fresh && !s.fit && A.GUNS[s.gun + 1]) || null;
 
   /** What a building brings in at the start of each turn. */
   A.yieldOf = function (G, s) {
@@ -145,7 +169,7 @@
     const list = [];
     for (const type of ['factory', 'concentrator']) for (const s of st.structs) {
       const T = A.STRUCTS[type];
-      if (s.p !== p || s.type !== type || !s.on || T.uses.some((n, r) => res[r] < n)) continue;
+      if (s.p !== p || s.type !== type || !s.on || s.fresh || T.uses.some((n, r) => res[r] < n)) continue;
       const n = A.level(s);
       T.uses.forEach((u, r) => (res[r] -= u));
       res[T.makes] += n;
@@ -167,7 +191,7 @@
     if (u.p === p || !A.isShip(u) || !under(u) || u.up) return true;
     const G = A.G(st);
     return st.ships.some((s) => s.p === p && A.SHIPS[s.type].sonar && A.shotDist(G, moved && moved.id === s.id ? moved : s, u) <= A.SHIPS[s.type].sonar)
-      || st.structs.some((s) => s.p === p && A.STRUCTS[s.type].sonar && A.shotDist(G, s, u) <= A.STRUCTS[s.type].sonar);
+      || st.structs.some((s) => s.p === p && !s.fresh && A.STRUCTS[s.type].sonar && A.shotDist(G, s, u) <= A.STRUCTS[s.type].sonar);
   };
 
   /** Edges a ship can sail to. Map edge -> {d, prev, via, stop}. Friendly ships
@@ -176,7 +200,7 @@
   A.reach = function (st, ship, limit = ship.mp) {
     const G = A.G(st), low = under(ship);
     const ships = new Map(st.ships.filter((s) => under(s) === low).map((s) => [s.e, s]));
-    const shut = new Set(st.structs.filter((s) => s.type === 'locks' && s.p !== ship.p).map((s) => s.v));
+    const shut = new Set(st.structs.filter((s) => s.type === 'locks' && s.p !== ship.p && !s.fresh).map((s) => s.v));
     const seen = new Map([[ship.e, { d: 0, prev: -1, via: -1, stop: false }]]);
     const queue = [ship.e];
     for (let h = 0; h < queue.length; h++) {
@@ -230,7 +254,7 @@
 
   /** Damage one shot does. Zero when this weapon cannot touch that target at all. */
   A.damage = function (G, u, target) {
-    if (!A.isShip(u)) return A.STRUCTS[u.type][A.isShip(target) ? 'hit' : 'land'] || 0;
+    if (!A.isShip(u)) return A.spec(u)[A.isShip(target) ? 'hit' : 'land'] || 0;
     const S = A.SHIPS[u.type];
     if (A.isShip(target)) return S.dmg[target.type] || 0;
     if (S.sea && target.type !== 'harbor' && target.tile !== undefined && G.tiles[target.tile].land) return 0;
@@ -251,13 +275,14 @@
     return S.arcs || A.clear(G, from, target, S.weapon === 'torpedo') ? 'ok' : 'blocked';
   };
 
-  /** Damage the target would deal back if it survives. Nobody answers a Manta they cannot see, or a tower. */
+  /** Damage the target would deal back if it survives. Nobody answers a Manta they cannot see, or a tower.
+   *  Buildings do not answer at all, except for harbors under the first rules: see A.watching. */
   A.returnFire = function (st, u, target, e = u.e) {
     if (!A.isShip(u)) return 0;
     const G = A.G(st), me = { ...u, e };
     if (!A.sees(st, target.p, me)) return 0;
     if (!A.isShip(target)) {
-      const T = A.STRUCTS[target.type];
+      const T = A.spec(target);
       return T.ret && A.shotDist(G, me, target) <= T.range && A.clear(G, me, target, T.weapon === 'torpedo') ? T.ret : 0;
     }
     if (A.aimAt(st, target, me) !== 'ok') return 0;
@@ -272,13 +297,13 @@
     return { deal, kill, take: (kill ? 0 : A.returnFire(st, u, target, e)) + sum };
   };
 
-  /** Everything a ship or a loaded tower could fire at. */
+  /** Everything a ship or a loaded gun on land could fire at. */
   A.targets = function (st, u, e = u.e, want = 'ok') {
     if (A.isShip(u) ? !u.shots : u.fired !== false) return [];
     return [...st.ships, ...st.structs].filter((t) => t.p !== u.p && A.aimAt(st, u, t, e) === want);
   };
 
-  /** The enemy towers that would fire at this ship if it stopped at e, or shot at something from there. */
+  /** The enemy towers and harbor guns that would fire at this ship if it stopped at e, or shot at something from there. */
   A.watching = (st, ship, e = ship.e) => st.structs.filter((w) => w.p !== ship.p && w.auto && !w.fired && A.aimAt(st, w, { ...ship, e }) === 'ok');
 
   /* ---------- where things can be built ---------- */
@@ -303,7 +328,7 @@
   A.tended = (st, s) => crews(st, s.p, s).length > 0;
   /** The ship that would have to do the work, or nothing if a harbor can do it. */
   A.crew = function (st, p, at, type) {
-    const G = A.G(st), locks = type === 'locks', near = !A.STRUCTS[type].expert && A.harbors(st, p).some((w) => (locks ? G.tiles[w.tile].v : G.tiles[w.tile].n).includes(at));
+    const G = A.G(st), locks = type === 'locks', near = !A.STRUCTS[type].expert && A.ports(st, p).some((w) => (locks ? G.tiles[w.tile].v : G.tiles[w.tile].n).includes(at));
     return near && (locks || !A.buildingAt(st, at)) ? undefined : crews(st, p, { [locks ? 'v' : 'tile']: at }, type)[0];
   };
   const work = (k) => { k.shots--; k.mp = 0; };
@@ -312,11 +337,11 @@
   /** Is this too close to another of p's harbors for a new one? Packed together they are too hard to beat. */
   A.crowded = (st, p, tile) => A.harbors(st, p).some((w) => A.tileDist(A.G(st), w.tile, tile) <= A.STRUCTS.harbor.gap);
 
-  /** Places that can be built on: beside a harbor, or beside a Skiff or Engineer.
-   *  These can also turn one of your own buildings into another. */
+  /** Places that can be built on: beside a finished harbor, or beside a Skiff or Engineer.
+   *  These can also turn one of your own finished buildings into another. */
   A.sites = function (st, p, type) {
     const G = A.G(st), tiles = new Set(), verts = new Set(), out = [];
-    if (!A.STRUCTS[type].expert) for (const s of A.harbors(st, p)) {
+    if (!A.STRUCTS[type].expert) for (const s of A.ports(st, p)) {
       G.tiles[s.tile].n.forEach((n) => n >= 0 && tiles.add(n));
       G.tiles[s.tile].v.forEach((v) => verts.add(v));
     }
@@ -328,7 +353,7 @@
     for (const t of tiles) {
       if (!A.fits(G, type, t) || (type === 'harbor' && A.crowded(st, p, t))) continue;
       const old = A.buildingAt(st, t);
-      if (!old || (old.p === p && old.type !== type && old.type !== 'harbor' && crews(st, p, old, type).length)) out.push(t);
+      if (!old || (old.p === p && !old.fresh && old.type !== type && old.type !== 'harbor' && crews(st, p, old, type).length)) out.push(t);
     }
     return out;
   };
@@ -336,10 +361,10 @@
   A.canScrap = (st, s) => s.type !== 'harbor' && A.tended(st, s);
   A.salvage = (u) => A.spent(u).map((c) => Math.floor(c / 2));
 
-  /** Edges beside a harbor where a ship can be launched, or where one lies that can be turned into it. */
+  /** Edges beside a finished harbor where a ship can be launched, or where one lies that can be turned into it. */
   A.berths = function (st, p, type) {
     const G = A.G(st), out = new Set(), { under: low = false, from } = (type && A.SHIPS[type]) || {};
-    for (const s of A.harbors(st, p)) for (const e of G.tiles[s.tile].e) {
+    for (const s of A.ports(st, p)) for (const e of G.tiles[s.tile].e) {
       const there = A.shipAt(st, e, low);
       if (from ? there && there.p === p && there.type === from && there.shots : G.edges[e].nav && !there) out.add(e);
     }
@@ -375,11 +400,11 @@
     if (alive.length === 1) { st.winner = alive[0]; ev.push({ t: 'win', p: st.winner }); }
   }
 
-  /** A tower lets fly by itself. That was its shot until its owner's next turn. */
+  /** A tower or harbor gun lets fly by itself. That was its shot until its owner's next turn. */
   function volley(st, w, target, ev) {
     const dmg = Math.min(A.damage(A.G(st), w, target), target.hp);
     w.fired = true;
-    ev.push({ t: 'shot', from: w.id, to: target.id, weapon: A.STRUCTS[w.type].weapon, dmg, hp: target.hp - dmg });
+    ev.push({ t: 'shot', from: w.id, to: target.id, weapon: A.spec(w).weapon, dmg, hp: target.hp - dmg });
     hit(st, target, dmg, w.p, ev);
   }
 
@@ -399,7 +424,7 @@
       ev.push({ t: 'move', id: s.id, path });
       for (const w of A.watching(st, s)) if (s.hp > 0) volley(st, w, s, ev);
     },
-    /** "ship" may also be a tower. */
+    /** "ship" may also be a tower, or a harbor with a gun. */
     attack(st, a, ev) {
       const s = A.find(st, a.ship);
       need(s && s.p === st.cur, 'not yours');
@@ -437,7 +462,18 @@
       work(crews(st, st.cur, s)[0]);
       takeApart(st, s, ev);
     },
-    /** Towers: automatic or manual. Factories and concentrators: on or off. */
+    /** Give a harbor its first gun, or a better one. The harbor goes on working meanwhile. */
+    arm(st, a, ev) {
+      const s = mineOf(st, a.id), gun = s && A.nextGun(s);
+      need(gun, 'cannot arm');
+      need(A.canPay(st, st.cur, gun.cost), 'cannot pay');
+      pay(st, gun.cost);
+      s.gun++;
+      s.auto ??= true;
+      s.fired = s.fit = true;
+      ev.push({ t: 'arm', id: s.id });
+    },
+    /** Guns on land: automatic or manual. Factories and concentrators: on or off. */
     mode(st, a, ev) {
       const s = mineOf(st, a.id);
       need(s && (s.auto !== undefined || s.on !== undefined), 'has no modes');
@@ -478,6 +514,8 @@
   function startTurn(st, ev) {
     const G = A.G(st), p = st.cur, P = st.players[p];
     ev.push({ t: 'turn', p });
+    // Building work is finished.
+    for (const s of st.structs) if (s.p === p) { delete s.fresh; delete s.fit; }
     const gain = A.income(st, p);
     gain.forEach((n, i) => (P.res[i] += n));
     ev.push({ t: 'income', p, gain, from: st.structs.filter((s) => s.p === p && A.yieldOf(G, s)?.some(Boolean)).map((s) => ({ id: s.id, y: A.yieldOf(G, s) })) });

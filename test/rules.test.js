@@ -344,6 +344,64 @@ test('a new tower is not loaded until the next turn of its owner', () => {
   end(st); assert(!gun.fired); assert.equal(A.targets(st, gun).length, 1);
 });
 
+test('what is built is under construction until the next turn of its owner', () => {
+  const st = rich(make()), G = A.G(st), s = st.ships[0], home = harbor(st, 0), build = (type, at) => { A.apply(st, { t: 'build', type, at }); return st.structs.at(-1); };
+  assert(st.structs.every((w) => !w.fresh), 'the first harbors are finished');
+  // A new harbor: no ships, no buildings around it, no gun.
+  const e = G.edges.find((f) => f.nav && f.t.some((t) => A.fits(G, 'harbor', t) && !A.crowded(st, 0, t) && A.tileDist(G, t, home.tile) > 3)); s.e = e.i;
+  const at = e.t.find((t) => A.sites(st, 0, 'harbor').includes(t)), berths = A.berths(st, 0), sites = () => A.STRUCT_TYPES.flatMap((type) => (type === 'locks' ? [] : A.sites(st, 0, type))).filter((t) => A.tileDist(G, t, at) === 1);
+  const port = build('harbor', at); st.ships = st.ships.filter((k) => k !== s);
+  assert(port.fresh); assert.deepEqual(A.berths(st, 0), berths); assert.deepEqual(sites(), []); assert.equal(A.nextGun(port), null);
+  assert.throws(() => A.apply(st, { t: 'arm', id: port.id }), /illegal/);
+  assert.equal(A.harbors(st, 0).length, 2, 'though it counts as one');
+  // A factory stands still, and a tower cannot be turned into anything yet.
+  const near = (type) => A.sites(st, 0, type).find((t) => !A.buildingAt(st, t)), made = (ev) => ev.some((x) => x.t === 'works' && x.list.some((l) => l.id === mill.id));
+  const mill = build('factory', near('factory')), tower = build('tower', near('tower'));
+  const worker = ship(st, 0, 'engineer', navOf(G, tower.tile).find((f) => !A.shipAt(st, f)));
+  assert(!A.sites(st, 0, 'laser').includes(tower.tile));
+  assert.equal(A.forecast(st, 0)[3], 0); assert(!made(end(st))); assert(port.fresh, 'also while the others play');
+  end(st);
+  assert(st.structs.every((w) => !w.fresh));
+  assert(A.berths(st, 0).length > berths.length); assert(sites().length > 0); assert(A.nextGun(port));
+  assert(A.sites(st, 0, 'laser').includes(tower.tile)); assert(worker.shots);
+  assert.equal(A.forecast(st, 0)[3], 1); assert(made(end(st)));
+});
+
+test('locks do not close, and sonar does not hear, until they are finished', () => {
+  const st = rich(make()), G = A.G(st), v = G.verts.find((x) => x.pass && x.e.filter((e) => G.edges[e].nav).length > 1), [from, to] = v.e.filter((e) => G.edges[e].nav);
+  st.ships = []; const foe = ship(st, 1, 'skiff', from), gate = struct(st, 0, 'locks', v.i, { fresh: true });
+  assert.equal(A.reach(st, foe).get(to).d, 1); delete gate.fresh; assert.notEqual(A.reach(st, foe).get(to)?.d, 1);
+  const sub = ship(st, 1, 'manta', navOf(G, harbor(st, 0).tile)[0]);
+  assert(A.sees(st, 0, sub)); harbor(st, 0).fresh = true; assert(!A.sees(st, 0, sub));
+});
+
+test('harbors cannot defend themselves until they are armed, and then like a tower', () => {
+  const st = rich(make()), G = A.G(st), home = harbor(st, 0), by = navOf(G, home.tile).find((e) => !A.shipAt(st, e)), foe = ship(st, 1, 'leviathan', by), mate = ship(st, 1, 'leviathan', navOf(G, home.tile).find((e) => !A.shipAt(st, e)));
+  const shots = (ev) => ev.filter((e) => e.t === 'shot' && e.from === home.id), attack = (s) => { s.shots = 1; s.hp = 20; home.hp = 22; return A.apply(st, { t: 'attack', ship: s.id, target: home.id }); };
+  assert.equal(home.gun, 0); assert.deepEqual(A.targets(st, home), []);
+  st.cur = 1; assert.equal(A.preview(st, foe, home).take, 0); assert.equal(shots(attack(foe)).length, 0);
+  st.cur = 0; const [, cannon, laser] = A.GUNS, arm = () => A.apply(st, { t: 'arm', id: home.id });
+  arm(); assert.deepEqual(st.players[0].res, cannon.cost.map((c) => 90 - c)); assert(home.fit && home.fired);
+  assert.throws(arm, /illegal/, 'one gun at a time'); assert.deepEqual(A.targets(st, home), [], 'it is not ready yet');
+  assert.deepEqual(A.berths(st, 0).length > 0, true, 'the harbor goes on working');
+  end(st); assert.equal(shots(attack(foe)).length, 0); assert.equal(foe.hp, 20); end(st);
+  // Loaded: the first to shoot is hit, and only the first.
+  assert(!home.fit && !home.fired); assert.deepEqual(A.targets(st, home).map((t) => t.id).sort(), [foe.id, mate.id]);
+  end(st); assert.equal(A.preview(st, foe, home).take, cannon.hit);
+  assert.deepEqual(shots(attack(foe)).map((e) => [e.dmg, e.weapon]), [[cannon.hit, 'cannon']]);
+  assert.equal(shots(attack(mate)).length, 0, 'it cannot fight everybody'); end(st);
+  A.apply(st, { t: 'attack', ship: home.id, target: mate.id }); assert.equal(mate.hp, A.SHIPS.leviathan.hp - cannon.hit, 'its owner can aim it');
+  // A laser in its place reaches further, and burns buildings.
+  const before = st.players[0].res.slice(); arm(); assert.deepEqual(st.players[0].res, before.map((n, r) => n - laser.cost[r])); assert.equal(home.gun, 2);
+  end(st); end(st);
+  const mill = struct(st, 1, 'factory', G.tiles.find((t) => A.shotDist(G, home, { tile: t.i }) === laser.range && A.clear(G, home, { tile: t.i })).i, { on: true, run: 0 });
+  A.apply(st, { t: 'attack', ship: home.id, target: mill.id }); assert.equal(mill.hp, A.STRUCTS.factory.hp - laser.land);
+  end(st); end(st); assert.throws(arm, /illegal/, 'there is nothing better');
+  // Whoever destroys it gets half of the guns as well.
+  assert.deepEqual(A.salvage(home), A.STRUCTS.harbor.cost.map((c, r) => Math.floor((c + cannon.cost[r] + laser.cost[r]) / 2)));
+  home.auto = false; A.apply(st, { t: 'mode', id: home.id }); assert(home.auto);
+});
+
 test('lasers burn buildings as well, launchers only reach ships and only over water', () => {
   const st = make(), G = A.G(st), { gun, t } = battery(st, 'laser'), old = struct(st, 1, 'factory', t.n.find((n) => n >= 0 && G.tiles[n].land) ?? t.n[0], { on: true, run: 0 });
   A.apply(st, { t: 'attack', ship: gun.id, target: old.id }); assert.equal(old.hp, A.STRUCTS.factory.hp - A.STRUCTS.laser.land);

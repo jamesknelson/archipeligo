@@ -35,7 +35,7 @@ function relay(seed, R, n, each, limit = 110) {
 test('games survive being passed by link', () => {
   let longest = 0, done = 0;
   for (const [R, n, games] of [[4, 2, 5], [5, 3, 2], [5, 4, 2], [7, 4, 1]])
-    for (let g = 0; g < games; g++) done += relay(100 + g * 17 + n, R, n, (c) => { longest = Math.max(longest, c.length); assert.match(c, /^d[\w-]+z$/); }).winner >= 0;
+    for (let g = 0; g < games; g++) done += relay(100 + g * 17 + n, R, n, (c) => { longest = Math.max(longest, c.length); assert.match(c, /^e[\w-]+z$/); }).winner >= 0;
   assert(done >= 8, 'most games finish: ' + done);
   assert(longest < 3000, 'links stay short: ' + longest);
 });
@@ -95,6 +95,26 @@ test('links from before games remembered their map still open, on the same map',
   // So do games saved in the browser.
   const saved = plain(st); delete saved.maps;
   assert.equal(A.G(saved), A.G(st)); assert(A.link.same(saved, st));
+});
+
+// Made by the version before harbors had to be armed: a harbor is shelled, and hits back.
+const BEFORE = 'dIQhAAABNAABV8Af2kjwWEAQcCIAQBoLW04wgBcLxgAIsurW0tEBWEAFBnEqPCIEqEC9ECCC8EqRCREqEB1EAHBYEqNByEqJFVIaEEwGAFE4IaCGZIA6EILWChZAQjVhEaUIjWhkZEMjLhkY8QjKDkagMjQBEbMIjOBEbIMjYBkYkQjOiIaYMjPikYoIjGCIi4NELCog4ILDBhZUQLbChVsZmSTEJlCFJIaYwJGAuKCzsG0KipKsKmgtxJbAbcC2wRGTCzkJdAz';
+test('a game goes on under the rules it was started with', () => {
+  const g = A.link.unpack(BEFORE), st = g.final;
+  assert(!g.changed); assert.equal(st.rules, 0); assert.equal(st.round, 9); assert.equal(st.players[1].name, 'Yuki');
+  const again = plain(g.base), hits = g.log.flatMap((a) => { const target = a.t === 'attack' && A.find(again, a.target); return A.apply(again, a).filter((e) => target && target.type === 'harbor' && e.t === 'shot' && e.from === target.id); });
+  assert(hits.length && hits.every((e) => e.dmg === 2), 'harbors hit back');
+  assert(st.structs.every((s) => s.fresh === undefined && s.gun === undefined));
+  const next = A.link.unpack(A.link.pack({ id: g.id, base: g.base, log: g.log }, st));
+  assert(!next.changed); assert.deepStrictEqual(plain(next.final), plain(st));
+  // New buildings there work at once, and harbors take no gun.
+  st.players[st.cur].res = [90, 90, 90, 90, 90];
+  A.apply(st, { t: 'build', type: 'tower', at: A.sites(st, st.cur, 'tower').find((t) => !A.buildingAt(st, t)) });
+  assert.equal(st.structs.at(-1).fresh, undefined);
+  assert.throws(() => A.apply(st, { t: 'arm', id: A.harbors(st, st.cur)[0].id }), /illegal/);
+  // So do games saved in the browser before games remembered their rules.
+  const saved = plain(st); delete saved.rules;
+  assert(A.link.same(saved, st));
 });
 
 test('shared links have no run of characters long enough for Messages to cut', () => {

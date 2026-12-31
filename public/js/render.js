@@ -205,7 +205,8 @@
   }
   /** Copy across what only changes the look. */
   function trim(s, u) {
-    s.off = u.on === false; s.lvl = u.on !== undefined ? A.level(u) : 0; s.gun = u.fired !== undefined; s.loaded = u.fired === false; s.up = !!u.up;
+    s.off = u.on === false || !!u.fresh; s.lvl = u.on !== undefined ? A.level(u) : 0; s.gun = u.fired !== undefined; s.loaded = u.fired === false; s.up = !!u.up;
+    s.arms = u.gun || 0; s.fresh = !!u.fresh; s.fit = !!u.fit; s.max = A.maxHp(u);
   }
   /** Decide which Mantas the person at the screen can see. */
   function look() {
@@ -293,7 +294,7 @@
       const a = spritePos(ev.from), b = spritePos(ev.to), target = sprites.get(ev.to), from = sprites.get(ev.from);
       if (!a || !b) return;
       if (R.show(b.x, b.y)) await wait(0.35);
-      if (from && from.type === 'laser') a.y -= 30;
+      if (from) a.y -= from.type === 'laser' ? 30 : from.arms ? [0, 10, 26][from.arms] : 0;
       const dur = { scrapgun: 0.24, cannon: 0.32, torpedo: 0.5, laser: 0.6, missile: 0.8, depth: 0.5, arc: 0.4 }[ev.weapon];
       addFx('shot', dur * Math.min(R.speed, 1.6) / R.speed, { a, b, weapon: ev.weapon });
       sfx(ev.weapon);
@@ -326,6 +327,14 @@
       s.born = now();
       addFx('ring', 0.6, { x: s.x, y: s.y, r: 44 });
       sfx(ev.t);
+      await wait(0.38);
+    } else if (ev.t === 'arm') {
+      const s = sprites.get(ev.id), u = A.find(st, ev.id);
+      if (!s || !u) return;
+      if (R.show(s.x, s.y)) await wait(0.35);
+      trim(s, u);
+      addFx('ring', 0.6, { x: s.x, y: s.y - 14, r: 40 });
+      sfx('build');
       await wait(0.38);
     } else if (ev.t === 'mode') {
       const s = sprites.get(ev.id);
@@ -478,7 +487,14 @@
       A.drawShip(ctx, s.type, st.players[s.p].color, calm ? 0 : t + s.seed);
       ctx.globalAlpha = 1;
       ctx.rotate(-s.ang);
-    } else { ctx.scale(k, k); A.drawStruct(ctx, s.type, st.players[s.p].color, calm ? 0 : t + s.seed, s); if (s.lvl) pips(s); if (s.gun) lamp(0, s.loaded ? '#ffd27a' : '#2b3133'); }
+    } else {
+      ctx.scale(k, k);
+      if (s.fresh) ctx.globalAlpha = 0.6;
+      A.drawStruct(ctx, s.type, st.players[s.p].color, calm ? 0 : t + s.seed, s);
+      ctx.globalAlpha = 1;
+      if (s.fresh || s.fit) A.drawWork(ctx, s.type === 'harbor', !s.fresh);
+      if (!s.fresh) { if (s.lvl) pips(s); if (s.gun) lamp(0, s.loaded ? '#ffd27a' : '#2b3133'); }
+    }
     ctx.restore();
   }
 
@@ -614,12 +630,13 @@
     look();
     for (const s of sprites.values()) place(s, t);
     const ships = [...sprites.values()].filter((s) => s.ship && (s.seen || s.anim)).sort((a, b) => b.low - a.low), builds = [...sprites.values()].filter((s) => !s.ship).sort((a, b) => a.y - b.y);
-    for (const s of [...ships, ...builds.filter((s) => s.gun)]) {
+    for (const s of [...ships, ...builds.filter((s) => s.gun || s.type === 'harbor')]) {
+      const wide = s.type === 'harbor' ? 16 : 0;
       if (s.id === ui.selected) {
-        ctx.beginPath(); ctx.arc(s.x, s.y, 31 + Math.sin(t * 5) * 1.5, 0, TAU); ctx.fillStyle = 'rgba(255,255,255,.32)'; ctx.fill();
+        ctx.beginPath(); ctx.arc(s.x, s.y, 31 + wide + Math.sin(t * 5) * 1.5, 0, TAU); ctx.fillStyle = 'rgba(255,255,255,.32)'; ctx.fill();
         ctx.setLineDash([9, 7]); ctx.lineDashOffset = -t * 14; ctx.lineWidth = 3.5; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.setLineDash([]);
       } else if (ui.ready.has(s.id)) {
-        ctx.beginPath(); ctx.arc(s.x, s.y, 27, 0, TAU); ctx.lineWidth = 3; ctx.strokeStyle = `rgba(255,255,255,${0.55 + 0.35 * Math.sin(t * 3)})`; ctx.stroke();
+        ctx.beginPath(); ctx.arc(s.x, s.y, 27 + wide, 0, TAU); ctx.lineWidth = 3; ctx.strokeStyle = `rgba(255,255,255,${0.55 + 0.35 * Math.sin(t * 3)})`; ctx.stroke();
       }
     }
     for (const s of builds) if (s.type !== 'locks') drawSprite(s, t);

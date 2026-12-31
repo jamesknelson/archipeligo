@@ -10,7 +10,7 @@
 (function () {
   const A = globalThis.Archi, KEY = 'archipeligo.records', KEEP = 10;
   // Later rules may play a recording differently. With this and the date, the right version can be found.
-  const RULES = A.link.hash(JSON.stringify([A.SHIPS, A.STRUCTS, A.RAMP, A.TOP, A.SPOT])).toString(36);
+  const RULES = A.link.hash(JSON.stringify([A.SHIPS, A.STRUCTS, A.GUNS, A.RAMP, A.TOP, A.SPOT])).toString(36);
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } };
   const nameless = (st) => { const o = JSON.parse(JSON.stringify(st)); o.players.forEach((p) => { p.name = ''; }); return o; };
 

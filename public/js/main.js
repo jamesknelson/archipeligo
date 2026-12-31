@@ -25,6 +25,8 @@
   const name = (i) => esc(plainName(i));
   const resImg = (r) => `<img src="${A.thumb('res', r)}" alt="${T(A.RES[r])}">`;
   const priceTag = (cost, have) => '<span class="price">' + cost.map((n, r) => (n ? `<span${have && have[r] < n ? ' class="lack"' : ''}>${resImg(r)}${n}</span>` : '')).join('') + '</span>';
+  /** What a gun on a harbor does. */
+  const gunText = (n) => T('d_gun' + n, { r: A.GUNS[n].range, n: A.GUNS[n].hit, m: A.GUNS[n].land });
   const describe = (type) => { const X = A.SHIPS[type] || A.STRUCTS[type]; return T('d_' + type, { r: X.range, n: X.hit || X.reach || A.SPOT, m: X.land || X.gap }); };
   const weaponName = (w) => T(w === 'laser' ? 'laserW' : w);
   const typeName = (u) => T(u.type);
@@ -864,7 +866,9 @@
 
   /** What one of your own units could be turned into where it is now. */
   function upgrade(u) {
-    const st = S.st, type = A.isShip(u) ? A.upgradeOf(u.type) : u.type === 'tower' && 'laser';
+    const st = S.st, gun = !A.isShip(u) && A.nextGun(u);
+    if (gun) return { cost: gun.cost, act: { t: 'arm', id: u.id }, label: T('gun' + (u.gun + 1)) };
+    const type = A.isShip(u) ? A.upgradeOf(u.type) : u.type === 'tower' && 'laser';
     if (!type) return null;
     if (A.isShip(u)) return A.berths(st, st.cur, type).includes(u.e) ? { cost: A.SHIPS[type].cost, act: { t: 'launch', type, e: u.e } } : null;
     return A.sites(st, st.cur, type).includes(u.tile) ? { cost: A.STRUCTS[type].cost, act: { t: 'build', type, at: u.tile } } : null;
@@ -899,24 +903,29 @@
       if (!u.on) facts.push(`<b class="warn">${T('idleNow')}</b>`);
       if (mine) { note = T('growNote', { n: A.RAMP }); buttons.push(`<button class="btn small" data-do="mode">${T(u.on ? 'turnOff' : 'turnOn')}</button>`); }
     }
-    if (u.auto !== undefined) facts.push(T(u.fired ? 'empty' : 'loaded'), T(u.auto ? 'auto' : 'manual'));
+    if (u.fresh) facts.push(`<b class="warn">${T('fresh')}</b>`);
+    if (u.auto !== undefined) { if (!u.fresh) facts.push(u.fit ? `<b class="warn">${T('fit')}</b>` : T(u.fired ? 'empty' : 'loaded')); facts.push(T(u.auto ? 'auto' : 'manual')); }
+    if (u.type === 'harbor' && u.gun === undefined) note = T('oldPort');
+    else if (u.type === 'harbor' && !u.gun && mine) note = T('unarmed') + (A.nextGun(u) ? ' ' + gunText(1) : '');
     if (u.auto !== undefined && mine) {
-      note = u.fired ? T('emptyNote') : (A.targets(st, u).length ? T('tapTarget') + (A.lang === 'ja' ? '。' : '. ') : '') + T(u.auto ? 'autoNote' : 'manualNote');
+      note = u.fired ? T(u.fit ? 'fitNote' : 'emptyNote') : (A.targets(st, u).length ? T('tapTarget') + (A.lang === 'ja' ? '。' : '. ') : '') + T(u.auto ? 'autoNote' : 'manualNote');
       buttons.push(`<button class="btn small" data-do="mode">${T(u.auto ? 'toManual' : 'toAuto')}</button>`);
     }
+    if (u.fresh && mine) note = T(u.type === 'harbor' ? 'freshPort' : 'freshNote');
     if (mine && !ship && u.type !== 'harbor') {
       if (A.canScrap(st, u)) buttons.push(`<button class="btn small" data-do="scrap">${T('takeDown')}${amounts(A.salvage(u))}</button>`);
-      else if (u.type !== 'harvester' && u.type !== 'rig' && !A.targets(st, u).length) note += ' ' + T('tendNote');
+      else if (u.type !== 'harvester' && u.type !== 'rig' && !u.fresh && !A.targets(st, u).length) note += ' ' + T('tendNote');
     }
+    if (mine && u.type === 'harbor' && !u.fresh) buttons.unshift(`<button class="btn small" data-do="launch">${T('launch')}</button>`);
     const to = mine && upgrade(u);
-    if (to) buttons.unshift(`<button class="btn small" data-do="upgrade" ${A.canPay(st, st.cur, to.cost) ? '' : 'disabled'}>${T('upgrade', { x: T(to.act.type) })}${amounts(to.cost)}</button>`);
+    if (to) buttons.unshift(`<button class="btn small" data-do="upgrade" ${A.canPay(st, st.cur, to.cost) ? '' : 'disabled'}>${to.label || T('upgrade', { x: T(to.act.type) })}${amounts(to.cost)}</button>`);
     if (acting && ship) note = X.shots && !u.shots ? T('hasFired') : A.targets(st, u).length ? T('tapTarget') : R.ui.blocked.length ? T('masked') : X.weapon ? T('noTargets') : note;
     if (acting && R.ui.watched.size) note += `<br><span class="bad">${T('watched')}</span>`;
     if (ship && X.under && mine) facts.push(u.up ? `<b class="warn">${T('surfaced')}</b>` : T('unseen'));
-    return `<div class="sheet unit"><img src="${thumbOf(u)}" alt=""><div style="flex:1"><h3>${typeName(u)}${u.p !== st.cur ? ` <span style="color:var(--soft);font-size:15px">${name(u.p)}</span>` : ''}</h3>
+    return `<div class="sheet unit${buttons.length > 1 ? ' stacked' : ''}"><img src="${thumbOf(u)}" alt=""><div style="flex:1"><h3>${typeName(u)}${u.p !== st.cur ? ` <span style="color:var(--soft);font-size:15px">${name(u.p)}</span>` : ''}</h3>
       <div class="facts">${facts.map((f) => `<span>${f}</span>`).join('')}</div>${ship ? `<div class="facts">${matchups(u.type)}</div>` : ''}<p>${note}</p></div>${buttons.length ? `<div class="btns">${buttons.join('')}</div>` : ''}</div>`;
   }
-  const thumbOf = (u) => A.thumb(A.isShip(u) ? 'ship' : 'struct', u.type, S.st.players[u.p].color, 58);
+  const thumbOf = (u) => A.thumb(A.isShip(u) ? 'ship' : 'struct', u.type, S.st.players[u.p].color, 58, u.gun);
 
   function setMode(m) {
     S.mode = m;
@@ -972,6 +981,7 @@
     if (b.dataset.type) { A.audio.sfx('tap'); setMode({ k: S.mode.k, type: b.dataset.type }); }
     if (b.dataset.do === 'fire') fire();
     if (b.dataset.do === 'mode') act({ t: 'mode', id: S.mode.id });
+    if (b.dataset.do === 'launch') { A.audio.sfx('tap'); setMode({ k: 'launch' }); }
     if (b.dataset.do === 'scrap') act({ t: 'scrap', id: S.mode.id });
     if (b.dataset.do === 'upgrade') act(upgrade(A.find(S.st, S.mode.id)).act);
   };
@@ -1005,8 +1015,7 @@
       if (ship && ship.p === st.cur) return m.k === 'ship' && m.id === ship.id ? setMode({ k: 'none' }) : select(ship.id);
       A.audio.sfx('tap');
       const own = st.structs.find((s) => s.id === hit.id && s.p === st.cur);
-      if (own && own.type === 'harbor') return setMode({ k: 'launch' });
-      if (own && own.auto !== undefined) return setMode(m.id === own.id ? { k: 'none' } : { k: 'ship', id: own.id });
+      if (own && (own.type === 'harbor' || own.auto !== undefined)) return setMode(m.id === own.id ? { k: 'none' } : { k: 'ship', id: own.id });
       return setMode({ k: 'info', id: hit.id });
     }
     if (m.k !== 'none') return setMode({ k: 'none' });
@@ -1147,6 +1156,7 @@
     open((c) => {
       c.className = 'wide help';
       const item = (kind, type, meta) => `<div class="item"><img class="pic" src="${A.thumb(kind, type, 0, 58)}" alt=""><div><b>${T(type)}</b>${priceTag((kind === 'ship' ? A.SHIPS : A.STRUCTS)[type].cost)}<div class="meta">${meta.filter(Boolean).map((m) => `<span>${m}</span>`).join('')}</div><p>${describe(type)}</p></div></div>`;
+      const gunItem = (n) => `<div class="item"><img class="pic" src="${A.thumb('struct', 'harbor', 0, 58, n)}" alt=""><div><b>${T('gunName' + n)}</b>${priceTag(A.GUNS[n].cost)}<div class="meta"><span>${T('range', { n: A.GUNS[n].range })}</span></div><p>${gunText(n)}</p></div></div>`;
       // Upgraded ships that deal and take the same as before need no line of their own.
       const same = (t) => { const { from } = A.SHIPS[t]; return from && A.SHIP_TYPES.every((o) => A.SHIPS[o].dmg[t] === A.SHIPS[o].dmg[from]); };
       const cols = [...A.SHIP_TYPES.filter((t) => !same(t)), ...A.KINDS], sample = { harbor: 'harbor', tower: 'tower', works: 'factory' };
@@ -1159,8 +1169,8 @@
         <p>${T('h_climb2', { n: A.RAMP })}</p>
         <h3>${T('h_turn')}</h3><p>${T('h_turn1')}</p>
         <h3>${T('h_kelp')}</h3><p>${T('h_kelp1')}</p>
-        <h3>${T('h_build')}</h3><p>${T('h_build1')}</p><p>${T('h_build2')}</p><p>${T('h_guns')}</p>
-        <div class="list">${A.STRUCT_TYPES.map((t) => item('struct', t, [T('hull') + ' ' + A.STRUCTS[t].hp])).join('')}</div>
+        <h3>${T('h_build')}</h3><p>${T('h_build1')}</p><p>${T('h_build2')}</p><p>${T('h_site')}</p><p>${T('h_guns')}</p>
+        <div class="list">${A.STRUCT_TYPES.map((t) => item('struct', t, [T('hull') + ' ' + A.STRUCTS[t].hp]) + (t === 'harbor' ? [1, 2].map(gunItem).join('') : '')).join('')}</div>
         <h3>${T('h_ships')}</h3><p>${T('h_ships1')}</p><p>${T('h_sub', { n: A.SHIPS.sentinel.sonar, m: A.STRUCTS.harbor.sonar })}</p><p>${T('h_ships2', { n: A.STRUCTS.harbor.heals })}</p><p>${T('h_up')}</p>
         <div class="list">${A.SHIP_TYPES.map((t) => { const s = A.SHIPS[t]; return item('ship', t, [s.from && T('madeOf', { x: T(s.from) }), T('hull') + ' ' + s.hp, T('move') + ' ' + s.move, s.weapon ? reach(s) : s.shots && T('jobs', { n: s.shots, m: s.shots }), T('eats', { n: s.eats })]); }).join('')}</div>
         <h3>${T('h_water')}</h3><p>${T('h_water1')}</p><p>${T('h_block')}</p>

@@ -32,7 +32,7 @@ export function sheet(st, p) {
 
 function report(line, from, to) {
   const [at, rules, code] = line.trim().split(/\s+/), g = A.link.unpack(code), { base, final } = g;
-  const mark = A.link.hash(JSON.stringify([A.SHIPS, A.STRUCTS, A.RAMP, A.TOP, A.SPOT])).toString(36), G = A.G(base);
+  const mark = A.link.hash(JSON.stringify([A.SHIPS, A.STRUCTS, A.GUNS, A.RAMP, A.TOP, A.SPOT])).toString(36), G = A.G(base);
   const who = (p) => (base.players[p].kind === 'human' ? 'human' : 'level ' + base.players[p].level);
   console.log(`\n${at}  ${Object.keys(A.SIZES).find((k) => A.SIZES[k] === base.R)} map ${base.seed}, ${base.players.map((_, p) => who(p)).join(' / ')}, ${g.log.length} moves, ${final.winner >= 0 ? `won by ${final.winner} (${who(final.winner)})` : 'not finished'} in round ${final.round}`);
   console.log(`rich scrap sites on the map: ${G.tiles.filter((t) => t.res[1] >= 3).length}`);

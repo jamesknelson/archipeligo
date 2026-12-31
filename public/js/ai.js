@@ -11,6 +11,9 @@
   for (const t of A.SHIP_TYPES) VALUE[t] = price(A.spent({ type: t, e: 0 }));
   for (const t of A.STRUCT_TYPES) VALUE[t] = price(A.STRUCTS[t].cost);
   A.price = price;
+  /** What a gun on land is worth: a tower as a whole, but only the gun of a harbor. */
+  const GUN = A.GUNS.map((_, n) => A.GUNS.slice(1, n + 1).reduce((sum, g) => sum + price(g.cost), 0));
+  const gunValue = (s) => (s.type === 'harbor' ? GUN[s.gun || 0] : VALUE[s.type]);
 
   // What it judges by, found by letting versions of it play each other thousands of times.
   const W = {
@@ -22,7 +25,7 @@
     // building
     gather: 3.5, kelpLow: 2.09, kelp: 0.833, scrap: 5.6, oil: 0.784, glut: 5.39,
     factory: 13.2, factories: 4.34, conc: 27.2, concs: 9.9, harbor: 53.6, harbors: 3.33,
-    tower: 1.33, laser: 3.66, locks: 0.581, forward: 0.764, cover: 0.0761,
+    tower: 1.33, laser: 3.66, locks: 0.581, forward: 0.764, cover: 0.0761, arm: 2, armIdle: 1,
     // ships
     skiff2: 8.56, skiffMore: 0.861, skiffEnd: 11.8, eng: 35, iron: 20, spare: 10, army: 0.998, drive: 0.401, ramp: 0.038, match: 0.39, same: 0.206, siege: 0.347,
     // keeping house
@@ -72,7 +75,7 @@
     c.feed = c.net + c.res[KELP] / c.W.larder;
     // How close is trouble? Enemy warships near a harbor or something precious.
     c.threat = c.foes.filter((f) => fights(f) && (c.harbors.some((w) => A.shotDist(G, f, w) <= 5) || c.works.some((w) => A.shotDist(G, f, w) <= 4)));
-    c.guns = c.foeStructs.filter((w) => A.STRUCTS[w.type].hit);
+    c.guns = c.foeStructs.filter((w) => A.spec(w).hit);
     c.risks = new Map();
     return c;
   }
@@ -107,9 +110,9 @@
       dmg += d; str += z.str * Math.min(1, d);
     }
     for (const w of c.guns) {
-      const T = A.STRUCTS[w.type];
+      const T = A.spec(w);
       if (A.shotDist(G, w, at) > T.range || A.aimAt(c.st, w, at) !== 'ok') continue;
-      dmg += T.hit * c.W.towers; str += VALUE[w.type];
+      dmg += T.hit * c.W.towers; str += gunValue(w);
     }
     if (!dmg) v = 0;
     else {
@@ -123,7 +126,7 @@
 
   function unitWorth(c, u) {
     // Harbors are the whole point, last harbors most of all.
-    if (u.type === 'harbor') return A.harbors(c.st, u.p).length === 1 ? c.W.last : c.W.port;
+    if (u.type === 'harbor') return (A.harbors(c.st, u.p).length === 1 ? c.W.last : c.W.port) + gunValue(u);
     if (u.type === 'factory') return 9 + 3 * A.level(u);
     if (u.type === 'concentrator') return 14 + 5 * A.level(u);
     return VALUE[u.type] * (A.isShip(u) ? 0.9 : 0.8);
@@ -230,6 +233,13 @@
     }
   }
 
+  /** A gun for a harbor is for whoever is close by; a laser also burns what they have built. */
+  function gunWorth(c, s, gun) {
+    const near = c.foes.filter((f) => A.damage(c.G, f, s) && A.shotDist(c.G, f, s) <= 5).length;
+    const reach = gun.land ? c.foeStructs.filter((t) => A.shotDist(c.G, s, t) <= gun.range && A.clear(c.G, s, t)).reduce((n, t) => n + (unitWorth(c, t) * gun.land) / A.maxHp(t), 0) : 0;
+    return (c.W.armIdle + near * c.W.arm) * (gun.hit - (A.spec(s).hit || 0)) + reach * c.W.forward;
+  }
+
   /** What may make way for a factory when there is no land left for one. */
   const spare = (c, s) => {
     const y = s.type === 'rig' || s.type === 'harvester' ? A.yieldOf(c.G, s) : null;
@@ -301,6 +311,10 @@
         if (!best || w > best.w) best = { at, w };
       }
       if (best) add({ t: 'build', type, at: best.at }, A.STRUCTS[type].cost, best.w);
+    }
+    for (const s of c.harbors) {
+      const gun = A.nextGun(s);
+      if (gun) add({ t: 'arm', id: s.id }, gun.cost, gunWorth(c, s, gun));
     }
     for (const type of A.SHIP_TYPES) {
       const berths = A.berths(c.st, c.p, type);
@@ -480,7 +494,7 @@
     for (const s of st.ships) if (s.p === p) n += power(s);
     for (const s of st.structs) if (s.p === p) {
       const f = 0.35 + 0.65 * s.hp / A.maxHp(s);
-      if (s.type === 'harbor') n += (ports.length === 1 ? E.last : E.port) * f;
+      if (s.type === 'harbor') n += (ports.length === 1 ? E.last : E.port) * f + gunValue(s) * E.thing;
       else {
         const y = A.yieldOf(G, s), T = A.STRUCTS[s.type];
         n += f * (VALUE[s.type] * E.thing + (y ? E.years * y.reduce((m, v, r) => m + v * E['f' + r], 0) : 0) + (T.uses && s.on ? E.years * (A.level(s) + 0.4) * E['f' + T.makes] * E.works : 0));

@@ -2,7 +2,7 @@
 
 A turn-based naval strategy game among the ruins of a drowned world, for 2–4 players: people sharing one device, computer players, or a mix. English and Japanese, chosen per player. Destroy every enemy harbor to win.
 
-The climb: scrap builds oil rigs, scrap and oil run factories that make nanites, nanites turn a Skiff into an Engineer, and Engineers build concentrators that make uranium. Each step unlocks stronger ships. Laser towers come last: they need uranium and an Engineer. Factories and concentrators speed up the longer they run, and every hit sets them back.
+The climb: scrap builds oil rigs, scrap and oil run factories that make nanites, nanites turn a Skiff into an Engineer, and Engineers build concentrators that make uranium. Each step unlocks stronger ships. Nanites also buy a harbor its cannon; until then it cannot defend itself. Lasers, on towers or on armed harbors, come last: they need uranium. Whatever is built is under construction until its owner's next turn. Factories and concentrators speed up the longer they run, and every hit sets them back.
 
 ## Run it
 
@@ -44,11 +44,11 @@ No server keeps any games. A link carries the game as it stood when the next pla
 - Links end up in group chats, so anyone may open one. Someone new can watch, or say who they are and pick a name and colour. In the first round the preview is an invitation.
 - Shared links have a dot after every 100 characters. Without them, Apple's Messages cuts a link in two when more than 301 letters and digits come in a row. The dots are dropped when a link is opened.
 - Only the seed of the map is sent, so the map generator must give the same result in every browser. A test guards this.
-- After a change to costs or stats, games in progress carry on; moves that are no longer legal are left out of the replay.
+- After a change to costs or stats, games in progress carry on; moves that are no longer legal are left out of the replay. For a bigger change, a game remembers which rules it was started with (`A.RULES` in `rules.js`) and keeps them: under 0 harbors hit back at every attacker and new buildings work at once. Once those games are over, `rulesOf` and everything that asks for it can go.
 - Phones open every link in a new tab, and a page cannot bring another tab to the front. So the tabs of one browser keep each other up to date through `localStorage` (`follow` in `main.js`): whichever tab somebody goes back to shows the game as it stands. A left-behind tab closes itself where the browser allows it.
 - A game remembers which edition of the maps it uses (`A.MAPS` in `board.js`), so it keeps its map when the generator changes. In today's edition the map looks the same from every seat: two players are half a turn apart, three a third, and four are mirrored left to right and top to bottom (`TWISTS`). Everybody's Skiff starts at the same berth of their harbor. 3-scrap sites are out of reach in the first turn, and never in between two players. When you change the generator, add an edition and keep the old one working until its games are over; a test guards all of them.
 - Between equal computer players, whoever went first won about 70% of two-player games. Everybody still starts with the same, because a head start for the others feels unfair even when it is not. For one day everybody else had a second Skiff (and a third player 2 more scrap, a fourth 4 more), which made it about even; see `newGame` in commit `1c11137` if it is ever wanted back.
-- After a change to the layout in `link.js`, change the `FORMAT` letter. Old links stop opening unless `link.js` can still read the old layout, as it does for links that start with `b` or `c`.
+- After a change to the layout in `link.js`, change the `FORMAT` letter. Old links stop opening unless `link.js` can still read the old layout, as it does for links that start with `b`, `c` or `d`.
 - Links that start with `a` belong to the first edition and are sent on to `public/v1/`. That folder keeps its saves under `archipeligo.save` and `archipeligo.links`; the current game uses `archipeligo.game` and `archipeligo.rounds`. Once nobody has an old game left, the folder can go, along with the lines in `main.js` that point to it.
 
 ## The computer player

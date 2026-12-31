@@ -192,13 +192,14 @@
         c.beginPath(); c.moveTo(x * (m - 1), z * (m - 1)); c.lineTo(x * 64, z * 64); c.lineWidth = 22.5; c.strokeStyle = g; c.stroke();
       }
       cut(17.5, 23.7, WATER);
+      const clear = c.globalAlpha;
       open.forEach(([x, z], i) => {
         for (const at of [0, 0.5]) {
           const f = (t * 0.16 + at + i * 0.23) % 1, r = 25 + f * 27;
-          c.globalAlpha = Math.sin(f * Math.PI) * 0.65;
+          c.globalAlpha = Math.sin(f * Math.PI) * 0.65 * clear;
           shape(c, null, line(x * r - z * 4.5, z * r + x * 4.5, x * r + z * 4.5, z * r - x * 4.5), 2, '#cfe0c8');
         }
-        c.globalAlpha = 1;
+        c.globalAlpha = clear;
         for (const side of [-1, 1]) shape(c, LAMP, disc(x * 36 - z * 13.4 * side, z * 36 + x * 13.4 * side, 2.2), 1.6);
       });
       c.save(); c.translate(0, 3);
@@ -210,6 +211,7 @@
       shape(c, null, line(10, -13, 10, -37), 2.4);
       shape(c, k.main, poly(10, -37, 27, -35 + w, 24, -30.5 + w, 27, -26 + w, 10, -25), 1.8);
       A.emblem(c, p, 17, -31 + w * 0.6, 3);
+      if (o.arms) { if (o.fit) c.globalAlpha *= 0.5; GUNS[o.arms](c, k, t); if (o.fit) c.globalAlpha *= 2; }
       c.restore();
     },
     // A squat machine with a toothed wheel.
@@ -286,6 +288,42 @@
       for (const s of [-1, 1]) { c.save(); c.scale(s, 1); shape(c, '#e5b32f', poly(2, -10, 15, -7, 15, 7, 2, 10), 2.2); shape(c, INK, poly(5, -9.4, 9, -8.4, 5, 0, 2, 0, 2, -5), 0); shape(c, INK, poly(12, -7.6, 15, -7, 15, -3, 9, 8.4, 5, 9.2), 0); c.restore(); }
       shape(c, k.main, disc(0, -4, 8, 7.4)); A.emblem(c, p, 0, -4, 3.4);
     },
+  };
+  // On the roof of a harbor: twin barrels on a turret, or a lens like the laser tower's.
+  const GUNS = [null,
+    (c, k, t) => {
+      shape(c, INK, disc(-2, -14, 11, 5.5)); shape(c, STEEL, disc(-2, -16, 11, 5.5));
+      c.save(); c.translate(-2, -20); c.rotate(-0.42 + Math.sin(t * 0.5) * 0.1);
+      for (const y of [-5.4, 0.6]) { shape(c, STEEL, box(2, y, 25, 4.8, 1.6), 2); shape(c, INK, box(23, y - 0.6, 5, 6, 1.4), 1); }
+      shape(c, k.main, box(-8, -8, 15, 15, 5), 2.2); shape(c, LAMP, box(-4, -4.5, 6, 3, 1), 1.2);
+      c.restore();
+    },
+    (c, k, t) => {
+      halo(c, -2, -31, 24, GLOW, 0.6 + 0.15 * Math.sin(t * 2.7));
+      shape(c, INK, disc(-2, -14, 11, 5.5)); shape(c, DARK, poly(-11, -14, -7, -26, 3, -26, 7, -14)); shape(c, k.main, poly(-9.4, -17, -8.2, -21, 4.2, -21, 5.4, -17), 1.4);
+      shape(c, STEEL, poly(-12, -27, -8, -24, 4, -24, 8, -27, 5.6, -38, 2.6, -30, -6.6, -30, -9.6, -38));
+      shape(c, GLOW, poly(-2, -42, 3.6, -34, -2, -26, -7.6, -34), 2); shape(c, '#fff', poly(-2, -38, 0, -34, -2, -31, -4, -34), 0);
+    },
+  ];
+  /** Building work: scaffolding and a striped barrier in front. A new gun on a
+   *  harbor only gets a scaffold on the roof, as the harbor goes on working. */
+  A.drawWork = function (c, wide, roof) {
+    if (roof) {
+      for (const [width, col] of [[4.6, INK], [2.1, '#d8b070']]) {
+        for (const x of [-17, 13]) shape(c, null, line(x, -6, x, -39), width, col);
+        for (const y of [-14, -35]) shape(c, null, line(-20, y, 16, y), width, col);
+        shape(c, null, line(-17, -14, 13, -35), width * 0.7, col); shape(c, null, line(13, -14, -17, -35), width * 0.7, col);
+      }
+      return;
+    }
+    const w = wide ? 27 : 23, top = wide ? -34 : -30, poles = (width, col) => {
+      shape(c, null, line(-w, 9, -w, top), width, col); shape(c, null, line(0, 6, 0, top - 4), width, col); shape(c, null, line(w, 9, w, top), width, col);
+      shape(c, null, line(-w - 3, -10, w + 3, -10), width, col); shape(c, null, line(-w - 3, top + 5, w + 3, top + 5), width, col);
+      shape(c, null, line(-w, -10, 0, top + 5), width * 0.7, col); shape(c, null, line(w, -10, 0, top + 5), width * 0.7, col);
+    };
+    poles(5.4, INK); poles(2.6, '#d8b070');
+    shape(c, '#e5b32f', box(-w + 2, 6, w * 2 - 4, 8, 2), 2.2);
+    for (let x = -w + 6; x < w - 6; x += 10) shape(c, INK, poly(x, 14, x + 5, 6, x + 9, 6, x + 4, 14), 0);
   };
   A.drawStruct = (c, type, p, t = 0, o = {}) => STRUCTS[type](c, A.COLORS[p], t, p, o);
 
@@ -404,8 +442,8 @@
 
   /* ---------- small images for the HTML interface ---------- */
   const cache = new Map();
-  A.thumb = function (kind, type, p = 0, size = 48) {
-    const key = [kind, type, p, size].join();
+  A.thumb = function (kind, type, p = 0, size = 48, arms = 0) {
+    const key = [kind, type, p, size, arms].join();
     if (cache.has(key)) return cache.get(key);
     const cv = document.createElement('canvas');
     cv.width = cv.height = size * 2;
@@ -413,7 +451,7 @@
     c.scale((size * 2) / 64, (size * 2) / 64);
     c.translate(32, 32);
     if (kind === 'ship') { const z = { skiff: 1.45, engineer: 1.2, gunboat: 1.15, ironclad: 1.05, support: 1.2, manta: 1.15, sentinel: 1.12, disrupter: 1.1 }[type] || 0.95; c.rotate(-0.5); c.scale(z, z); if (type === 'manta') c.translate(4, 0); A.drawShip(c, type, p); }
-    else if (kind === 'struct') { const [y, z] = { harbor: [1, 0.64], harvester: [9, 1.3], rig: [16, 1.02], factory: [12, 1.02], concentrator: [11, 1.02], tower: [7, 1.18], laser: [18, 1.02], locks: [0, 1.5] }[type]; c.translate(type === 'harbor' ? -4 : 0, y); c.scale(z, z); A.drawStruct(c, type, p); }
+    else if (kind === 'struct') { const [y, z] = { harbor: [1, 0.64], harvester: [9, 1.3], rig: [16, 1.02], factory: [12, 1.02], concentrator: [11, 1.02], tower: [7, 1.18], laser: [18, 1.02], locks: [0, 1.5] }[type]; c.translate(type === 'harbor' ? -4 : 0, y); c.scale(z, z); A.drawStruct(c, type, p, 0, { arms }); }
     else if (kind === 'res') { c.scale(2.3, 2.3); A.drawToken(c, type); }
     else if (kind === 'emblem') { shape(c, A.COLORS[p].main, disc(0, 0, 27), 5); A.emblem(c, p, 0, p === 1 ? 2 : 0, 11); }
     const url = cv.toDataURL();
