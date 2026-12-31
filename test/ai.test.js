@@ -48,6 +48,16 @@ test('with no land left for a factory, it makes room for one', () => {
   assert(st.structs.some((s) => s.p === p && s.type === 'factory')); assert(st.structs.length <= had, 'in place of something else');
 });
 
+test('it scraps a ship or two in harbor rather than starve the whole fleet', () => {
+  const st = make(5, [2, 2]), G = A.G(st), P = st.players[0], home = A.harbors(st, 0)[0]; P.res = [0, 0, 0, 0, 0];
+  const far = G.edges.filter((e) => e.nav && A.shotDist(G, home, { e: e.i }) > 3), add = (e) => st.ships.push({ id: st.nextId++, p: 0, type: 'gunboat', e, hp: 3, mp: 0, shots: 1, up: false });
+  G.tiles[home.tile].e.filter((e) => G.edges[e].nav && !A.shipAt(st, e)).slice(0, 2).forEach(add); far.slice(0, 1).forEach((e) => add(e.i));
+  const mem = A.ai.memory(), rnd = A.rng(1), acts = []; st.round = 9;
+  assert(A.forecast(st, 0)[0] < 0);
+  while (st.cur === 0) { const a = A.ai.next(st, mem, rnd); acts.push(a.t); if (a.t === 'end') assert(A.forecast(st, 0)[0] >= 0, 'nobody goes hungry'); A.apply(st, a); }
+  assert(acts.includes('scrap'));
+});
+
 test('it copes with being knocked out while it thinks ahead', () => {
   const st = make(5, [3, 3, 3]), G = A.G(st), home = A.harbors(st, 0)[0];
   st.structs = st.structs.filter((s) => s.p !== 0 || s === home); home.hp = 1;

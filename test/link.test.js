@@ -125,6 +125,13 @@ test('a link remembers how far the building work has come', () => {
   assert(!g.changed); assert.deepEqual(plain(g.final), plain(st));
 });
 
+test('a scrapped ship travels by link', () => {
+  const st = A.newGame({ seed: 5, R: 4, players: [{ kind: 'human' }, { kind: 'human' }] }), base = plain(st), log = [{ t: 'scrap', id: st.ships[0].id }, { t: 'end' }];
+  log.forEach((a) => A.apply(st, a)); assert.equal(st.ships.length, 1); assert.equal(st.players[0].res[1], 11);
+  const g = A.link.unpack(A.link.pack({ id: 3, base, log }, st));
+  assert(!g.changed); assert.deepEqual(g.log, log); assert.deepEqual(plain(g.final), plain(st));
+});
+
 test('shared links have no run of characters long enough for Messages to cut', () => {
   const { st, base, log } = sample(), code = A.link.pack({ id: 5, base, log }, st);
   for (const c of [code, 'b' + 'A'.repeat(700) + 'z']) {

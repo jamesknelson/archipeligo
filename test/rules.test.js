@@ -397,6 +397,20 @@ test('the hull of a big building grows with the work, and damage stays', () => {
   for (const type of A.STRUCT_TYPES) { const u = struct(st, 0, type, 0, { fresh: A.turnsOf(st, type) }); assert.equal(A.maxHp(u), Math.round(A.STRUCTS[type].hp / A.turnsOf(st, type)), type); }
 });
 
+test('a ship can be scrapped beside a finished harbor, for half of all that went into it', () => {
+  const st = make(), G = A.G(st), home = harbor(st, 0), dock = navOf(G, home.tile).filter((e) => !A.shipAt(st, e)), P = st.players[0]; st.ships = []; P.res = [0, 0, 0, 0, 0];
+  const s = ship(st, 0, 'ironclad', dock[0]); s.hp = 1; assert(A.canScrap(st, s));
+  const ev = A.apply(st, { t: 'scrap', id: s.id }); assert.equal(st.ships.length, 0); assert.deepEqual(P.res, [0, 6, 0, 0, 0]); assert.deepEqual(ev, [{ t: 'scrapped', id: s.id, back: [0, 6, 0, 0, 0] }]);
+  // It may have sailed in this turn, but not fired, and it has to be in harbor.
+  const refused = (u) => { assert(!A.canScrap(st, u)); assert.throws(() => A.apply(st, { t: 'scrap', id: u.id }), /illegal/); };
+  const g = ship(st, 0, 'gunboat', dock[0]); g.mp = 0; assert(A.canScrap(st, g)); g.shots = 0; refused(g); g.shots = 1;
+  g.e = away(st, dock[0], 5); refused(g); g.e = dock[0]; home.fresh = 1; refused(g); delete home.fresh;
+  st.cur = 1; assert.throws(() => A.apply(st, { t: 'scrap', id: g.id }), /illegal/, 'not somebody else\u2019s'); st.cur = 0;
+  // Support ships never fire. And no more food for whoever is gone.
+  const h = ship(st, 0, 'support', dock[1] ?? away(st, dock[0], 1)); if (dock[1] !== undefined) assert(A.canScrap(st, h));
+  const ate = A.appetite(st, 0); A.apply(st, { t: 'scrap', id: g.id }); assert.equal(A.appetite(st, 0), ate - 2);
+});
+
 test('under the earlier rules every building takes one turn', () => {
   const st = rich(make()); st.rules = 2;
   A.apply(st, { t: 'build', type: 'factory', at: A.sites(st, 0, 'factory')[0] });

@@ -834,7 +834,7 @@
       const any = t.res.some(Boolean), key = t.mount ? 't_mount' : t.res[1] ? (t.land ? 't_city' : 't_sunk') : t.land ? 't_land' : 't_sea';
       const wants = ['harvester', 'rig', 'concentrator'].filter((k) => A.fits(A.G(st), k, t.i)).map((k) => T(k));
       html = `<div class="sheet"><div class="tile"><h3>${T(key)}</h3>${t.res.map((n, r) => (n ? `<span class="amt">${resImg(r)}${T(A.RES[r])} ${n}</span>` : '')).join('')}</div><p>${t.mount ? T('t_mountNote') : any ? T('t_uses', { list: wants.join(T('listSep')) }) : T(t.land ? 't_free' : 't_none')}</p></div>`;
-    } else if (A.income(st, seat())[0] - A.appetite(st, seat()) + P.res[0] < 0 && !S.busy) html = `<div class="sheet line warn">${T('lowKelp')}</div>`;
+    } else if (A.income(st, seat())[0] - A.appetite(st, seat()) + P.res[0] < 0 && !S.busy) html = `<div class="sheet line warn">${T('lowKelp')}${st.ships.some((s) => s.p === st.cur && A.canScrap(st, s)) ? (A.lang === 'ja' ? '。' : '. ') + T('canCull') : ''}</div>`;
     else if (again && S.link.log.length === S.link.from) html = `<div class="sheet unit"><h3>${T('yourTurn', { name: name(st.cur) })}</h3>${again}</div>`;
     else if (st.round === 1 && !S.busy) html = `<div class="sheet line">${T('hint')}</div>`;
     el.innerHTML = html;
@@ -918,6 +918,7 @@
       else if (u.type !== 'harvester' && u.type !== 'rig' && !u.fresh && !A.targets(st, u).length) note += ' ' + T('tendNote');
     }
     if (mine && u.type === 'harbor' && !u.fresh) buttons.unshift(`<button class="btn small" data-do="launch">${T('launch')}</button>`);
+    if (mine && ship && A.canScrap(st, u)) buttons.push(`<button class="btn small" data-do="scrap">${T('takeDown')}${amounts(A.salvage(u))}</button>`);
     const to = mine && upgrade(u);
     if (to) buttons.unshift(`<button class="btn small" data-do="upgrade" ${A.canPay(st, st.cur, to.cost) ? '' : 'disabled'}>${to.label || T('upgrade', { x: T(to.act.type) })}${amounts(to.cost)}</button>`);
     if (acting && ship) note = X.shots && !u.shots ? T('hasFired') : A.targets(st, u).length ? T('tapTarget') : R.ui.blocked.length ? T('masked') : X.weapon ? T('noTargets') : note;

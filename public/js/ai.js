@@ -30,7 +30,7 @@
     // ships
     skiff2: 8.56, skiffMore: 0.861, skiffEnd: 11.8, eng: 35, iron: 20, spare: 10, army: 0.998, drive: 0.401, ramp: 0.038, match: 0.39, same: 0.206, siege: 0.347,
     // keeping house
-    turns: 4.67, food: 1.63, plenty: 5.17, larder: 19.9, flood: 16.4, wait: 0.824, dear: 0.588,
+    famine: 1, turns: 4.67, food: 1.63, plenty: 5.17, larder: 19.9, flood: 16.4, wait: 0.824, dear: 0.588,
   };
 
   // How well each level plays. Nobody gets anything for free: the weaker ones are
@@ -477,6 +477,17 @@
   const styled = (...all) => { const w = { ...W }; for (const S of all) for (const n in S) w[n] *= S[n]; return w; };
   const fresh = () => ({ key: '', done: new Set(), claims: new Set(), steps: 0, phase: 0, then: null, bought: 0, limit: 0, prey: undefined, subs: false, plan: null, blunt: false, enough: false });
 
+  /** With too many mouths to feed, better to scrap a few ships in harbor than to starve them all. */
+  function cull(c) {
+    const { st, p } = c;
+    let lack = A.appetite(st, p) - A.income(st, p)[KELP] - c.res[KELP], cost = 0, first = null;
+    if (lack <= 0) return null;
+    const bite = st.players[p].hunger + 1, loss = c.mine.reduce((n, s) => n + VALUE[s.type] * Math.min(1, bite / s.hp), 0);
+    const list = c.mine.filter((s) => A.canScrap(st, s)).map((s) => ({ s, eats: A.SHIPS[s.type].eats, v: power(s) - price(A.salvage(s)) * 0.8 })).sort((a, b) => a.v / a.eats - b.v / b.eats);
+    for (const o of list) if (lack > 0) { lack -= o.eats; cost += o.v; first ||= o.s; }
+    return lack <= 0 && cost < loss * c.W.famine ? { t: 'scrap', id: first.id } : null;
+  }
+
   function step(st, mem, rnd, w) {
     if (mem.steps++ > 160) return { t: 'end' };
     // Having sailed up to something, shoot at it.
@@ -486,8 +497,8 @@
     const c = context(st, mem, rnd, w);
     // Fight, sail, see whether that has opened up another shot, then go shopping.
     // Skiffs that found nothing to build may shoot after all.
-    for (; mem.phase < 5; mem.phase++) {
-      const a = [bestAttack, sail, bestAttack, spend, bestAttack][mem.phase](c, mem.phase === 4);
+    for (; mem.phase < 6; mem.phase++) {
+      const a = [bestAttack, sail, bestAttack, spend, bestAttack, cull][mem.phase](c, mem.phase === 4);
       if (a) return a;
     }
     return { t: 'end' };

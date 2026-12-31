@@ -395,8 +395,11 @@
     }
     return out;
   };
-  /** Can this be taken apart? Harbors never can. */
-  A.canScrap = (st, s) => s.type !== 'harbor' && A.tended(st, s);
+  /** Is this ship beside one of its own finished harbors? */
+  A.docked = (st, s) => A.ports(st, s.p).some((w) => A.G(st).tiles[w.tile].e.includes(s.e));
+  /** Can this be taken apart? Harbors never can. Ships can beside a harbor, though not once they have fired
+   *  or worked: like an upgrade, it takes their turn. */
+  A.canScrap = (st, s) => (A.isShip(s) ? (s.shots > 0 || !A.SHIPS[s.type].shots) && A.docked(st, s) : s.type !== 'harbor' && A.tended(st, s));
   A.salvage = (u) => A.spent(u).map((c) => Math.floor(c / 2));
 
   /** Edges beside a finished harbor where a ship can be launched, or where one lies that can be turned into it. */
@@ -494,11 +497,11 @@
       st.structs.push(s);
       ev.push({ t: 'build', id: s.id, type: a.type });
     },
-    /** Take one of your own buildings apart. */
+    /** Take one of your own buildings apart, or a ship in harbor. */
     scrap(st, a, ev) {
-      const s = mineOf(st, a.id);
-      need(s && A.canScrap(st, s), 'cannot take apart');
-      work(crews(st, st.cur, s)[0]);
+      const s = A.find(st, a.id);
+      need(s && s.p === st.cur && A.canScrap(st, s), 'cannot take apart');
+      if (!A.isShip(s)) work(crews(st, st.cur, s)[0]);
       takeApart(st, s, ev);
     },
     /** Give a harbor its first gun, or a better one. The harbor goes on working meanwhile. */
@@ -544,8 +547,8 @@
   };
 
   function takeApart(st, s, ev) {
-    const back = A.salvage(s);
-    st.structs.splice(st.structs.indexOf(s), 1);
+    const back = A.salvage(s), list = A.isShip(s) ? st.ships : st.structs;
+    list.splice(list.indexOf(s), 1);
     back.forEach((n, i) => (st.players[s.p].res[i] += n));
     ev.push({ t: 'scrapped', id: s.id, back });
   }

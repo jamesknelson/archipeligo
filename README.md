@@ -2,7 +2,7 @@
 
 A turn-based naval strategy game among the ruins of a drowned world, for 2–4 players: people sharing one device, computer players, or a mix. English and Japanese, chosen per player. Destroy every enemy harbor to win.
 
-The climb: scrap builds oil rigs, scrap and oil run factories that make nanites, nanites turn a Skiff into an Engineer, and Engineers build concentrators that make uranium. Each step unlocks stronger ships. Nanites also buy a harbor its turret; until then it cannot defend itself. Lasers, on towers or on armed harbors, come last: they need uranium. Building takes 3 turns for a harbor, 2 for a factory, concentrator or laser tower, and 1 for anything else; the hull grows as the work goes on. Factories and concentrators speed up the longer they run, and every hit sets them back.
+The climb: scrap builds oil rigs, scrap and oil run factories that make nanites, nanites turn a Skiff into an Engineer, and Engineers build concentrators that make uranium. Each step unlocks stronger ships. Nanites also buy a harbor its turret; until then it cannot defend itself. Lasers, on towers or on armed harbors, come last: they need uranium. Building takes 3 turns for a harbor, 2 for a factory, concentrator or laser tower, and 1 for anything else; the hull grows as the work goes on. Factories and concentrators speed up the longer they run, and every hit sets them back. Every ship eats; one in harbor can be scrapped for half its cost before the whole fleet goes hungry.
 
 ## Run it
 
