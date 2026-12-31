@@ -117,6 +117,14 @@ test('a game goes on under the rules it was started with', () => {
   assert(A.link.same(saved, st));
 });
 
+test('a link remembers how far the building work has come', () => {
+  const st = A.newGame({ seed: 5, R: 4, players: [{ kind: 'human' }, { kind: 'human' }] }), G = A.G(st), free = (type) => G.tiles.find((t) => A.fits(G, type, t.i) && !A.buildingAt(st, t.i)).i;
+  for (const [type, fresh, hp, more] of [['harbor', 3, 7, { gun: 0 }], ['harbor', 2, 9, { gun: 0 }], ['harbor', 1, 22, { gun: 0 }], ['factory', 2, 6, { on: true, run: 0 }], ['tower', 1, 10, { auto: true, fired: true }]])
+    st.structs.push({ id: st.nextId++, p: 0, type, tile: free(type), hp, fresh, ...more });
+  const g = A.link.unpack(A.link.pack({ id: 3, base: st, log: [] }, st));
+  assert(!g.changed); assert.deepEqual(plain(g.final), plain(st));
+});
+
 test('shared links have no run of characters long enough for Messages to cut', () => {
   const { st, base, log } = sample(), code = A.link.pack({ id: 5, base, log }, st);
   for (const c of [code, 'b' + 'A'.repeat(700) + 'z']) {

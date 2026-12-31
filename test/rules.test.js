@@ -91,6 +91,11 @@ test('everybody starts with the same', () => {
   const st = make(5, 4, 5), G = A.G(st);
   assert.deepEqual(st.players.map((_, p) => st.ships.filter((s) => s.p === p && s.type === 'skiff').length), [1, 1, 1, 1]);
   for (const p of st.players) assert.deepEqual(p.res, [5, 10, 0, 0, 0]);
+  // And still when their own first turn comes. From the second round on, everybody gets their income.
+  const go = plain(st), before = plain(st); before.rules = 2;
+  for (const p of [0, 1, 2, 3]) { assert.equal(go.cur, p); assert.deepEqual(go.players[p].res, [5, 10, 0, 0, 0]); assert.equal(go.ships.find((s) => s.p === p).mp, A.SHIPS.skiff.move); end(go); }
+  for (const p of [0, 1, 2, 3]) { assert.equal(go.round, 2); assert.deepEqual(go.players[p].res, [7, 11, 0, 0, 0]); assert.equal(go.players[p].hunger, 0); end(go); }
+  end(before); assert.deepEqual(before.players[1].res, [7, 11, 0, 0, 0], 'games from before go on as they were');
   assert.equal(new Set(st.ships.map((s) => s.e)).size, st.ships.length, 'nobody shares an edge');
   for (const s of st.ships) assert(G.edges[s.e].nav && G.tiles[G.starts[s.p]].e.includes(s.e) && s.mp === A.SHIPS.skiff.move && s.shots, 'ready beside its harbor');
 });
@@ -345,7 +350,7 @@ test('a new tower is not loaded until the next turn of its owner', () => {
   end(st); assert(!gun.fired); assert.equal(A.targets(st, gun).length, 1);
 });
 
-test('what is built is under construction until the next turn of its owner', () => {
+test('what is built does nothing until it is finished', () => {
   const st = rich(make()), G = A.G(st), s = st.ships[0], home = harbor(st, 0), build = (type, at) => { A.apply(st, { t: 'build', type, at }); return st.structs.at(-1); };
   assert(st.structs.every((w) => !w.fresh), 'the first harbors are finished');
   // A new harbor: no ships, no buildings around it, no gun.
@@ -360,12 +365,43 @@ test('what is built is under construction until the next turn of its owner', () 
   const mill = build('factory', near('factory')), tower = build('tower', near('tower'));
   const worker = ship(st, 0, 'engineer', navOf(G, tower.tile).find((f) => !A.shipAt(st, f)));
   assert(!A.sites(st, 0, 'laser').includes(tower.tile));
-  assert.equal(A.forecast(st, 0)[3], 0); assert(!made(end(st))); assert(port.fresh, 'also while the others play');
-  end(st);
+  const turns = { harbor: 3, factory: 2 }, round = () => { const ev = end(st); return [ev, end(st)]; };
+  assert.deepEqual([port, mill, tower].map((w) => w.fresh), [turns.harbor, turns.factory, 1]);
+  const pay = A.income(st, 0);
+  assert.equal(A.forecast(st, 0)[3], 0); let [mine, ev] = round(); assert(!made(mine));
+  assert.deepEqual(ev.find((x) => x.t === 'income').gain, pay, 'a harbor pays nothing yet');
+  assert.deepEqual([port, mill, tower].map((w) => w.fresh), [2, 1, undefined]);
+  assert(A.sites(st, 0, 'laser').includes(tower.tile)); assert(worker.shots);
+  assert.equal(A.forecast(st, 0)[3], 0); [mine] = round(); assert(!made(mine)); assert.equal(mill.fresh, undefined);
+  assert.equal(port.fresh, 1); assert(!A.berths(st, 0).some((f) => navOf(G, at).includes(f))); assert.deepEqual(sites(), []); assert.equal(A.nextGun(port), null);
+  // What comes in next turn counts what will be finished by then.
+  const soon = A.income(st, 0); assert(soon[0] >= pay[0] + 3); [mine, ev] = round(); assert(made(mine)); assert.deepEqual(ev.find((x) => x.t === 'income').gain, soon);
   assert(st.structs.every((w) => !w.fresh));
   assert(A.berths(st, 0).length > berths.length); assert(sites().length > 0); assert(A.nextGun(port));
-  assert(A.sites(st, 0, 'laser').includes(tower.tile)); assert(worker.shots);
-  assert.equal(A.forecast(st, 0)[3], 1); assert(made(end(st)));
+});
+
+test('the hull of a big building grows with the work, and damage stays', () => {
+  const st = rich(make()), G = A.G(st), s = st.ships[0], home = harbor(st, 0), round = () => { end(st); end(st); };
+  const e = G.edges.find((f) => f.nav && f.t.some((t) => A.fits(G, 'harbor', t) && !A.crowded(st, 0, t) && A.tileDist(G, t, home.tile) > 3)); s.e = e.i;
+  A.apply(st, { t: 'build', type: 'harbor', at: e.t.find((t) => A.sites(st, 0, 'harbor').includes(t)) });
+  const port = st.structs.at(-1), seen = [[port.hp, A.maxHp(port)]];
+  for (let i = 0; i < 3; i++) { round(); seen.push([port.hp, A.maxHp(port)]); }
+  assert.deepEqual(seen, [[7, 7], [15, 15], [22, 22], [22, 22]]);
+  // Shelled while it is small: what was lost is not made good by the next part, only by repairs.
+  Object.assign(port, { fresh: 3, hp: 3 }); round(); assert.deepEqual([port.hp, port.fresh], [12, 2]);
+  // Ships are not repaired beside it until it is finished.
+  const k = ship(st, 0, 'gunboat', navOf(G, port.tile).find((f) => !A.shipAt(st, f))); k.hp = 1; st.structs = st.structs.filter((w) => w === port || w.p === 1);
+  port.fresh = 3; st.players[0].res[0] = 90; round(); assert.equal(k.hp, 1); round(); assert.equal(k.hp, 1); round(); assert.equal(k.hp, 4);
+  assert(st.winner < 0, 'and an unfinished harbor keeps its owner in the game');
+  // Small things are up to their full hull at once.
+  for (const type of A.STRUCT_TYPES) { const u = struct(st, 0, type, 0, { fresh: A.turnsOf(st, type) }); assert.equal(A.maxHp(u), Math.round(A.STRUCTS[type].hp / A.turnsOf(st, type)), type); }
+});
+
+test('under the earlier rules every building takes one turn', () => {
+  const st = rich(make()); st.rules = 2;
+  A.apply(st, { t: 'build', type: 'factory', at: A.sites(st, 0, 'factory')[0] });
+  const mill = st.structs.at(-1); assert.equal(mill.fresh, true); assert.equal(mill.hp, 12); assert.equal(A.maxHp(mill), 12);
+  end(st); end(st); assert.equal(mill.fresh, undefined); assert.equal(A.forecast(st, 0)[3], 1);
 });
 
 test('locks do not close, and sonar does not hear, until they are finished', () => {

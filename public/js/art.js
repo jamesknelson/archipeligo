@@ -4,7 +4,7 @@
  */
 (function () {
   const A = globalThis.Archi;
-  const INK = '#0c0e10', STEEL = '#7c8583', DARK = '#3c4446', RUST = '#8a4b2b', CONCRETE = '#a19a88', LAMP = '#ffd27a', GLOW = '#c6ff3d', NANO = '#ff8fc4', WATER = '#245856', ROCK = '#575049';
+  const INK = '#0c0e10', STEEL = '#7c8583', DARK = '#3c4446', RUST = '#8a4b2b', CONCRETE = '#a19a88', LAMP = '#ffd27a', GLOW = '#c6ff3d', NANO = '#ff8fc4', WATER = '#245856', ROCK = '#575049', TIMBER = '#d8b070', EARTH = '#84694a', MUD = '#55432f', YELLOW = '#e5b32f';
   A.ROCK = ROCK;
   A.INK = INK;
   A.COLORS = [
@@ -177,41 +177,53 @@
     }
   }
   // o: open = the directions a harbor has water in, off = switched off.
-  const STRUCTS = {
-    // A paved quay with the hall in a basin at its centre, and a channel cut to
-    // every side ships can lie on. Channels are thick strokes, laid down one
-    // layer at a time for all sides at once, so that they run together.
-    harbor(c, k, t, p, o) {
-      const open = (o.open || [TAU / 6, 0]).map((a) => [Math.cos(a), Math.sin(a)]), w = Math.sin(t * 3) * 1.4;
-      // The bank is thicker where it faces us.
-      const mouth = (z) => 41.5 + Math.max(0, z) * 11;
-      const cut = (width, r, col) => {
-        c.beginPath(); for (const [x, z] of open) { c.moveTo(0, 0); c.lineTo(x * mouth(z), z * mouth(z)); }
-        c.lineCap = 'butt'; c.lineWidth = width; c.strokeStyle = col; c.stroke();
-        c.beginPath(); c.arc(0, 0, r, 0, TAU); c.fillStyle = col; c.fill();
-      };
-      const quay = (r) => (c) => { for (let i = 0; i < 6; i++) c.lineTo(Math.cos(((i + 0.5) * TAU) / 6) * r, Math.sin(((i + 0.5) * TAU) / 6) * r); c.closePath(); };
-      shape(c, CONCRETE, quay(41), 2.6);
-      cut(27, 28.5, k.main); cut(22.5, 26.2, INK);
-      // Past the bank the water fades into the open sea, hiding the shoreline.
-      for (const [x, z] of open) {
-        const m = mouth(z), g = c.createLinearGradient(x * m, z * m, x * 64, z * 64);
-        g.addColorStop(0, WATER); g.addColorStop(1, 'rgba(36,88,86,0)');
-        c.beginPath(); c.moveTo(x * (m - 1), z * (m - 1)); c.lineTo(x * 64, z * 64); c.lineWidth = 22.5; c.strokeStyle = g; c.stroke();
+  // A paved quay with a basin at its centre, and a channel cut to every side ships
+  // can lie on. Channels are thick strokes, laid down one layer at a time for all
+  // sides at once, so that they run together. Dry ones have a dam across the mouth.
+  const plot = (r) => (c) => { for (let i = 0; i < 6; i++) c.lineTo(Math.cos(((i + 0.5) * TAU) / 6) * r, Math.sin(((i + 0.5) * TAU) / 6) * r); c.closePath(); };
+  function quay(c, k, t, o, dry) {
+    const open = (o.open || [TAU / 6, 0]).map((a) => [Math.cos(a), Math.sin(a)]);
+    // The bank is thicker where it faces us.
+    const mouth = (z) => 41.5 + Math.max(0, z) * 11;
+    const cut = (width, r, col) => {
+      c.beginPath(); for (const [x, z] of open) { const m = mouth(z) - (dry ? 7 : 0); c.moveTo(0, 0); c.lineTo(x * m, z * m); }
+      c.lineCap = 'butt'; c.lineWidth = width; c.strokeStyle = col; c.stroke();
+      c.beginPath(); c.arc(0, 0, r, 0, TAU); c.fillStyle = col; c.fill();
+    };
+    shape(c, CONCRETE, plot(41), 2.6);
+    if (dry) {
+      cut(25, 27.6, INK); cut(20.5, 25.3, MUD);
+      for (const [x, z] of open) for (const [w, col] of [[7.5, INK], [4, TIMBER]]) { const m = mouth(z) - 7; shape(c, null, line(x * m - z * 11, z * m + x * 11, x * m + z * 11, z * m - x * 11), w, col); }
+      return;
+    }
+    cut(27, 28.5, k.main); cut(22.5, 26.2, INK);
+    // Past the bank the water fades into the open sea, hiding the shoreline.
+    for (const [x, z] of open) {
+      const m = mouth(z), g = c.createLinearGradient(x * m, z * m, x * 64, z * 64);
+      g.addColorStop(0, WATER); g.addColorStop(1, 'rgba(36,88,86,0)');
+      c.beginPath(); c.moveTo(x * (m - 1), z * (m - 1)); c.lineTo(x * 64, z * 64); c.lineWidth = 22.5; c.strokeStyle = g; c.stroke();
+    }
+    cut(17.5, 23.7, WATER);
+    const clear = c.globalAlpha;
+    open.forEach(([x, z], i) => {
+      for (const at of [0, 0.5]) {
+        const f = (t * 0.16 + at + i * 0.23) % 1, r = 25 + f * 27;
+        c.globalAlpha = Math.sin(f * Math.PI) * 0.65 * clear;
+        shape(c, null, line(x * r - z * 4.5, z * r + x * 4.5, x * r + z * 4.5, z * r - x * 4.5), 2, '#cfe0c8');
       }
-      cut(17.5, 23.7, WATER);
-      const clear = c.globalAlpha;
-      open.forEach(([x, z], i) => {
-        for (const at of [0, 0.5]) {
-          const f = (t * 0.16 + at + i * 0.23) % 1, r = 25 + f * 27;
-          c.globalAlpha = Math.sin(f * Math.PI) * 0.65 * clear;
-          shape(c, null, line(x * r - z * 4.5, z * r + x * 4.5, x * r + z * 4.5, z * r - x * 4.5), 2, '#cfe0c8');
-        }
-        c.globalAlpha = clear;
-        for (const side of [-1, 1]) shape(c, LAMP, disc(x * 36 - z * 13.4 * side, z * 36 + x * 13.4 * side, 2.2), 1.6);
-      });
+      c.globalAlpha = clear;
+      for (const side of [-1, 1]) shape(c, o.stage >= 0 ? DARK : LAMP, disc(x * 36 - z * 13.4 * side, z * 36 + x * 13.4 * side, 2.2), 1.6);
+    });
+  }
+  /** The island in the basin that the hall stands on. */
+  const island = (c, k) => { shape(c, INK, disc(0, 7, 18.5, 12)); shape(c, k.dark, disc(0, 4.5, 18.5, 12)); shape(c, CONCRETE, disc(0, 2, 18.5, 12)); };
+
+  const STRUCTS = {
+    harbor(c, k, t, p, o) {
+      const w = Math.sin(t * 3) * 1.4;
+      quay(c, k, t, o);
       c.save(); c.translate(0, 3);
-      shape(c, INK, disc(0, 7, 18.5, 12)); shape(c, k.dark, disc(0, 4.5, 18.5, 12)); shape(c, CONCRETE, disc(0, 2, 18.5, 12));
+      island(c, k);
       smoke(c, -13, -25, t);
       shape(c, RUST, box(-16, -24, 6, 18)); shape(c, k.main, box(-16, -20, 6, 4), 1.4);
       shape(c, CONCRETE, poly(-19, 8, -16, -9, 13, -9, 16, 8)); shape(c, k.main, poly(-16, -9, -11, -15, 9, -15, 13, -9));
@@ -219,7 +231,7 @@
       shape(c, null, line(10, -13, 10, -37), 2.4);
       shape(c, k.main, poly(10, -37, 27, -35 + w, 24, -30.5 + w, 27, -26 + w, 10, -25), 1.8);
       A.emblem(c, p, 17, -31 + w * 0.6, 3);
-      if (o.arms) { if (o.fit) c.globalAlpha *= 0.5; GUNS[o.arms](c, k, t); if (o.fit) c.globalAlpha *= 2; }
+      if (o.arms) (o.fit ? PARTS : GUNS)[o.arms](c, k, t);
       c.restore();
     },
     // A squat machine with a toothed wheel.
@@ -313,27 +325,140 @@
       shape(c, GLOW, poly(-2, -42, 3.6, -34, -2, -26, -7.6, -34), 2); shape(c, '#fff', poly(-2, -38, 0, -34, -2, -31, -4, -34), 0);
     },
   ];
-  /** Building work: scaffolding and a striped barrier in front. A new gun on a
-   *  harbor only gets a scaffold on the roof, as the harbor goes on working. */
-  A.drawWork = function (c, wide, roof) {
-    if (roof) {
-      for (const [width, col] of [[4.6, INK], [2.1, '#d8b070']]) {
-        for (const x of [-17, 13]) shape(c, null, line(x, -6, x, -39), width, col);
-        for (const y of [-14, -35]) shape(c, null, line(-20, y, 16, y), width, col);
-        shape(c, null, line(-17, -14, 13, -35), width * 0.7, col); shape(c, null, line(13, -14, -17, -35), width * 0.7, col);
-      }
-      return;
-    }
-    const w = wide ? 27 : 23, top = wide ? -34 : -30, poles = (width, col) => {
-      shape(c, null, line(-w, 9, -w, top), width, col); shape(c, null, line(0, 6, 0, top - 4), width, col); shape(c, null, line(w, 9, w, top), width, col);
-      shape(c, null, line(-w - 3, -10, w + 3, -10), width, col); shape(c, null, line(-w - 3, top + 5, w + 3, top + 5), width, col);
-      shape(c, null, line(-w, -10, 0, top + 5), width * 0.7, col); shape(c, null, line(w, -10, 0, top + 5), width * 0.7, col);
-    };
-    poles(5.4, INK); poles(2.6, '#d8b070');
-    shape(c, '#e5b32f', box(-w + 2, 6, w * 2 - 4, 8, 2), 2.2);
-    for (let x = -w + 6; x < w - 6; x += 10) shape(c, INK, poly(x, 14, x + 5, 6, x + 9, 6, x + 4, 14), 0);
+  /* What is not finished yet has drawings of its own, one for every turn of work: no
+   * lights or smoke, bare timber and steel, and a crane or a digger at it. */
+
+  /** A mast with an arm, and whatever hangs from it. */
+  function crane(c, k, x, y, high, reach, t, load) {
+    const top = y - high, dir = Math.sign(reach), sway = Math.sin(t * 0.9) * 2, hook = x + reach * 0.8 + sway;
+    for (const [w, col] of [[5.6, INK], [2.6, YELLOW]]) { shape(c, null, line(x, y, x, top - 6), w, col); shape(c, null, line(x - dir * 9, top, x + reach, top), w, col); }
+    shape(c, null, line(x - dir * 9, top, x, top - 7, x + reach, top), 1.3);
+    shape(c, k.main, box(x - dir * 9 - 4, top - 2, 8, 7), 1.8);
+    c.save(); c.translate(hook, top); load(c); c.restore();
+  }
+  /** Two legs over the work on a roof, for the parts of a gun. */
+  function hoist(c, x, y, half, high) { for (const [w, col] of [[4.8, INK], [2.2, YELLOW]]) shape(c, null, line(x - half, y, x, y - high, x + half, y), w, col); }
+  const rope = (c, to) => shape(c, null, line(0, 1, 0, to), 1.4);
+  const beam = (c, y) => { rope(c, y); shape(c, STEEL, box(-9, y, 18, 4), 1.8); };
+  function digger(c, k, x, y, t) {
+    const q = Math.sin(t * 1.1) * 3;
+    shape(c, DARK, box(x - 12, y, 23, 7.5, 3.7)); shape(c, STEEL, disc(x - 7.5, y + 3.7, 1.6), 0); shape(c, STEEL, disc(x + 6.5, y + 3.7, 1.6), 0);
+    for (const [w, col] of [[6, INK], [3, YELLOW]]) shape(c, null, line(x + 3, y - 5, x + 12, y - 17 + q * 0.5, x + 21, y - 5 + q), w, col);
+    shape(c, STEEL, poly(x + 17, y - 6 + q, x + 25, y - 6 + q, x + 23, y + 2 + q, x + 16, y + 1 + q), 1.8);
+    shape(c, k.main, box(x - 11, y - 11, 17, 11, 2)); shape(c, '#cfe0dc', box(x - 2, y - 9, 6, 5), 1.4);
+  }
+  const flag = (c, k, p, x, y) => { shape(c, null, line(x, y, x, y - 23), 2.4); shape(c, k.main, poly(x, y - 23, x + 15, y - 18, x, y - 12), 1.8); A.emblem(c, p, x + 4.6, y - 17.6, 2.4); };
+  const heap = (c, x, y, r) => shape(c, '#9b7d58', (c) => { c.moveTo(x - r, y); c.quadraticCurveTo(x - r * 0.4, y - r, x, y - r * 0.9); c.quadraticCurveTo(x + r * 0.6, y - r * 0.7, x + r, y); c.closePath(); }, 2);
+  const posts = (c, list, w = 2.6) => { for (const [ww, col] of [[w + 2.6, INK], [w, STEEL]]) for (const l of list) shape(c, null, line(...l), ww, col); };
+
+  const SITES = {
+    harbor: [
+      // The plot is staked out and the basin dug,
+      (c, k, t, p) => {
+        shape(c, EARTH, plot(41), 2.6); shape(c, MUD, disc(-1, 3, 27, 20)); shape(c, null, (c) => c.ellipse(-1, 5, 20, 13, 0, 0.15, Math.PI - 0.15), 2, '#3b2e20');
+        heap(c, -21, -13, 10); heap(c, -10, -18, 8);
+        for (let i = 0; i < 6; i++) { const x = Math.cos(((i + 0.5) * TAU) / 6) * 36, y = Math.sin(((i + 0.5) * TAU) / 6) * 36; shape(c, TIMBER, box(x - 2, y - 8, 4, 10), 1.8); }
+        digger(c, k, -4, 6, t);
+        flag(c, k, p, 24, -14);
+      },
+      // then the quay is poured and the channels are cut, still dry behind their dams,
+      (c, k, t, p, o) => {
+        quay(c, k, t, o, true);
+        c.save(); c.translate(0, 3); island(c, k);
+        shape(c, STEEL, box(-15, -1, 27, 7, 1)); posts(c, [[-14, 0, -14, -13], [-5, 0, -5, -13], [4, 0, 4, -13], [11, 0, 11, -13], [-14, -13, 11, -13]]);
+        crane(c, k, -19, 5, 40, 30, t, (c) => beam(c, 15));
+        c.restore();
+        flag(c, k, p, 26, -14);
+      },
+      // and last the water is let in and the hall gets its roof.
+      (c, k, t, p, o) => {
+        quay(c, k, t, o);
+        c.save(); c.translate(0, 3); island(c, k);
+        shape(c, CONCRETE, poly(-19, 8, -16, -9, 13, -9, 16, 8)); shape(c, INK, poly(-9, 8, -7, -3, 5, -3, 7, 8), 0);
+        for (const [w, col] of [[4.4, INK], [2, TIMBER]]) { shape(c, null, line(-16, -9, -11, -16, 9, -16, 13, -9), w, col); for (const x of [-7, -1, 5]) shape(c, null, line(x, -9, x, -16), w, col); }
+        crane(c, k, 19, 7, 47, -28, t, (c) => { rope(c, 9); shape(c, null, line(-9, 13, 0, 8, 9, 13), 1.3); shape(c, k.main, poly(-14, 18, -9, 12, 9, 12, 14, 18), 2); });
+        c.restore();
+      },
+    ],
+    harvester: [(c, k, t) => {
+      pad(c, k, 22);
+      shape(c, k.main, poly(-17, 4, -16, -5, 5, -5, 7, 4)); posts(c, [[-14, -5, -14, -14], [2, -5, 2, -14], [-14, -14, 2, -14]], 2.2);
+      c.save(); c.translate(12, 3); c.scale(1, 0.55);
+      shape(c, STEEL, (c) => { for (let i = 0; i < 16; i++) { const q = i % 4 < 2 ? 11.5 : 8.6, a = (i * TAU) / 16; c.lineTo(Math.cos(a) * q, Math.sin(a) * q); } c.closePath(); }); shape(c, DARK, disc(0, 0, 4.6), 1.8);
+      c.restore();
+    }],
+    rig: [(c, k, t) => {
+      pad(c, k, 22);
+      for (const [w, col] of [[4.6, INK], [2, k.main]]) { shape(c, null, line(-14, 3, -8.6, -15), w, col); shape(c, null, line(9, 3, 6.2, -15), w, col); shape(c, null, line(-11.5, -6, 7.6, -6, -8.6, -15, 6.2, -15), w * 0.72, col); }
+      for (const y of [6, 2.5]) shape(c, STEEL, box(-6, y - 1, 22, 3.6, 1.8), 1.7);
+      shape(c, RUST, box(11, -5, 9, 7, 2.5), 2);
+    }],
+    factory: [(c, k, t) => {
+      pad(c, k, 28);
+      shape(c, STEEL, box(-24, 1, 47, 5, 1)); posts(c, [[-22, 2, -22, -11], [-7, 2, -7, -11], [8, 2, 8, -11], [21, 2, 21, -11], [-22, -11, 8, -11]]);
+      crane(c, k, 21, 4, 38, -34, t, (c) => beam(c, 12));
+    }, (c, k, t) => {
+      pad(c, k, 28);
+      shape(c, RUST, box(18, -19, 6, 12)); shape(c, CONCRETE, box(-24, -12, 47, 18, 1)); shape(c, INK, box(12, -5, 7, 11), 0); shape(c, INK, box(-20, -7, 27, 8, 4), 0);
+      for (const [w, col] of [[4.4, INK], [2, TIMBER]]) for (const x of [-24, -12]) shape(c, null, line(x, -12, x, -23, x + 12, -12), w, col);
+      shape(c, k.main, poly(0, -12, 0, -23, 12, -12));
+      crane(c, k, 14, -10, 28, -30, t, (c) => { rope(c, 5); shape(c, k.main, poly(-6, 14, -6, 4, 6, 14), 1.8); });
+    }],
+    concentrator: [(c, k, t) => {
+      pad(c, k, 28);
+      for (const x of [-16.5, 16.5]) { shape(c, STEEL, disc(x, 0, 7, 4)); shape(c, INK, disc(x, -0.5, 4, 2), 0); }
+      shape(c, DARK, box(-9, -5, 18, 11, 3)); posts(c, [[-7, -4, -7, -13], [0, -4, 0, -13], [7, -4, 7, -13]], 2.2);
+      crane(c, k, -20, 1, 36, 26, t, (c) => { rope(c, 6); shape(c, DARK, box(-7, 6, 14, 10, 4), 2); });
+    }, (c, k, t) => {
+      pad(c, k, 28);
+      shape(c, STEEL, disc(16.5, 0, 7, 4)); shape(c, INK, disc(16.5, -0.5, 4, 2), 0);
+      shape(c, STEEL, box(-22, -19, 11, 22, 5)); shape(c, k.main, box(-22, -11, 11, 5), 1.5);
+      shape(c, DARK, box(-9, -23, 18, 28, 5)); shape(c, '#4b5557', box(-5, -17, 10, 16, 4), 1.8); shape(c, INK, disc(0, -22, 7, 2.6), 0); shape(c, k.main, box(-9, 0, 18, 6, 2));
+      crane(c, k, -3, -22, 19, 24, t, (c) => { rope(c, 6); shape(c, STEEL, box(-5.5, 6, 11, 21, 5), 2); shape(c, k.main, box(-5.5, 13, 11, 5), 1.5); });
+    }],
+    tower: [(c, k, t) => {
+      pad(c, k, 24);
+      shape(c, INK, disc(0, 2, 17, 9)); shape(c, STEEL, disc(0, -1, 17, 9)); shape(c, k.dark, disc(0, -2, 12, 6), 1.6);
+      shape(c, CONCRETE, poly(-17, -3, -15, -12, -5, -12, -3, -3)); shape(c, k.main, box(-2, -9, 6, 9, 2), 2);
+      for (const [x, y] of [[-6, 8], [-1, 12]]) { shape(c, '#d98f4e', disc(x + 22, y + 3, 4.5, 2.7), 1.7); shape(c, STEEL, box(x, y, 21, 5.6, 2.6), 1.9); }
+    }],
+    laser: [(c, k, t) => {
+      pad(c, k, 22);
+      shape(c, DARK, poly(-13, 4, -10, -9, 10, -9, 13, 4)); shape(c, k.main, poly(-10.6, -4, -10, -8, 10, -8, 10.6, -4), 1.6); posts(c, [[-7, -9, -5.6, -18], [0, -9, 0, -18], [7, -9, 5.6, -18]], 2.2);
+      crane(c, k, -17, 4, 41, 24, t, (c) => { rope(c, 7); shape(c, DARK, poly(-7, 16, -5, 7, 5, 7, 7, 16), 2); });
+    }, (c, k, t) => {
+      pad(c, k, 22);
+      shape(c, DARK, poly(-13, 4, -5, -27, 5, -27, 13, 4)); shape(c, k.main, poly(-10.6, -5, -9.2, -11, 9.2, -11, 10.6, -5), 1.6); shape(c, k.main, poly(-7.9, -16, -6.6, -21, 6.6, -21, 7.9, -16), 1.6);
+      crane(c, k, 17, 4, 50, -21, t, (c) => { rope(c, 6); shape(c, STEEL, poly(-9, 13, -6, 16, 6, 16, 9, 13, 6, 4, 4, 10, -4, 10, -6, 4), 2); });
+      shape(c, '#6f8443', poly(-13, 13, -7.5, 8, -2, 13, -7.5, 18), 2);
+    }],
+    locks: [(c, k) => {
+      shape(c, INK, disc(0, 5, 19, 16)); shape(c, k.dark, disc(0, 3, 19, 16)); shape(c, STEEL, disc(0, 0, 19, 16)); shape(c, DARK, disc(0, 0, 13, 10.5), 1.6);
+      c.save(); c.scale(-1, 1); shape(c, YELLOW, poly(2, -10, 15, -7, 15, 7, 2, 10), 2.2); shape(c, INK, poly(5, -9.4, 9, -8.4, 5, 0, 2, 0, 2, -5), 0); shape(c, INK, poly(12, -7.6, 15, -7, 15, -3, 9, 8.4, 5, 9.2), 0); c.restore();
+      for (const [w, col] of [[4.2, INK], [1.9, TIMBER]]) shape(c, null, line(2, -10, 15, -7, 15, 7, 2, 10, 2, -10, 15, 7), w, col);
+    }],
   };
-  A.drawStruct = (c, type, p, t = 0, o = {}) => STRUCTS[type](c, A.COLORS[p], t, p, o);
+  // A gun that is not fitted yet. The harbor below it goes on working.
+  const PARTS = [null,
+    (c, k) => {
+      shape(c, INK, disc(-2, -14, 11, 5.5)); shape(c, STEEL, disc(-2, -16, 11, 5.5)); shape(c, DARK, disc(-2, -17, 6.5, 3), 1.4);
+      hoist(c, -2, -13, 17, 33);
+      shape(c, null, line(-2, -45, -2, -36), 1.4); shape(c, k.main, box(-9, -36, 14, 12, 4), 2); shape(c, INK, box(-5.5, -32, 6, 2.6, 1), 0);
+    },
+    (c, k) => {
+      shape(c, INK, disc(-2, -14, 11, 5.5)); shape(c, DARK, poly(-11, -14, -8.4, -22, 4.4, -22, 7, -14)); shape(c, k.main, poly(-9.4, -16, -8.6, -19.5, 4.6, -19.5, 5.4, -16), 1.4);
+      hoist(c, -2, -13, 17, 37);
+      shape(c, null, line(-2, -49, -2, -42), 1.4); shape(c, STEEL, poly(-11, -31, -7.5, -28, 3.5, -28, 7, -31, 4.6, -41, 2, -34, -6, -34, -8.6, -41), 2);
+    },
+  ];
+  /** How many turns of work are left, on a sign in front of the building. The font is up to the caller. */
+  A.drawSign = function (c, x, y, n) {
+    shape(c, YELLOW, poly(x, y - 10.5, x + 10.5, y, x, y + 10.5, x - 10.5, y), 2.4);
+    c.fillStyle = INK; c.textAlign = 'center'; c.fillText(n, x, y + 4.4);
+  };
+
+  /** "o.stage" is the part of the building work under way, if it is not finished. */
+  A.drawStruct = (c, type, p, t = 0, o = {}) => (o.stage >= 0 ? SITES[type][o.stage] : STRUCTS[type])(c, A.COLORS[p], t, p, o);
 
   /* ---------- resource tokens, about 24px across ---------- */
   const TOKENS = [
@@ -450,8 +575,8 @@
 
   /* ---------- small images for the HTML interface ---------- */
   const cache = new Map();
-  A.thumb = function (kind, type, p = 0, size = 48, arms = 0) {
-    const key = [kind, type, p, size, arms].join();
+  A.thumb = function (kind, type, p = 0, size = 48, arms = 0, stage = -1) {
+    const key = [kind, type, p, size, arms, stage].join();
     if (cache.has(key)) return cache.get(key);
     const cv = document.createElement('canvas');
     cv.width = cv.height = size * 2;
@@ -459,7 +584,7 @@
     c.scale((size * 2) / 64, (size * 2) / 64);
     c.translate(32, 32);
     if (kind === 'ship') { const z = { skiff: 1.45, engineer: 1.2, gunboat: 1.15, ironclad: 1.05, support: 1.2, manta: 1.15, sentinel: 1.12, disrupter: 1.1 }[type] || 0.95; c.rotate(-0.5); c.scale(z, z); if (type === 'manta') c.translate(4, 0); A.drawShip(c, type, p); }
-    else if (kind === 'struct') { const [y, z] = { harbor: [1, 0.64], harvester: [9, 1.3], rig: [16, 1.02], factory: [12, 1.02], concentrator: [11, 1.02], tower: [7, 1.18], laser: [18, 1.02], locks: [0, 1.5] }[type]; c.translate(type === 'harbor' ? -4 : 0, y); c.scale(z, z); A.drawStruct(c, type, p, 0, { arms }); }
+    else if (kind === 'struct') { const [y, z] = { harbor: [1, 0.64], harvester: [9, 1.3], rig: [16, 1.02], factory: [12, 1.02], concentrator: [11, 1.02], tower: [7, 1.18], laser: [18, 1.02], locks: [0, 1.5] }[type]; c.translate(type === 'harbor' ? -4 : 0, y); c.scale(z, z); A.drawStruct(c, type, p, 0, { arms, stage }); }
     else if (kind === 'res') { c.scale(2.3, 2.3); A.drawToken(c, type); }
     else if (kind === 'emblem') { shape(c, A.COLORS[p].main, disc(0, 0, 27), 5); A.emblem(c, p, 0, p === 1 ? 2 : 0, 11); }
     const url = cv.toDataURL();

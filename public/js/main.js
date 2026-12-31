@@ -823,7 +823,8 @@
       if (m.type) {
         const lack = all[m.type].cost.map((n, r) => (P.res[r] < n ? T(A.RES[r]) + ' ' + (n - P.res[r]) : '')).filter(Boolean);
         const eats = all[m.type].eats;
-        note = describe(m.type) + (eats ? ` <b>${T('eats', { n: eats })}${A.lang === 'ja' ? '。' : '.'}</b>` : '') + (eats && inc() < eats ? ` <b class="warn">${T('tooHungry')}</b>` : '') + '<br><b>' + (lack.length ? T('tooDear', { list: lack.join(T('listSep')) })
+        const turns = m.k === 'build' ? A.turnsOf(st, m.type) : 1;
+        note = describe(m.type) + (turns > 1 ? ` <b>${T('takesTurns', { n: turns })}</b>` : '') + (eats ? ` <b>${T('eats', { n: eats })}${A.lang === 'ja' ? '。' : '.'}</b>` : '') + (eats && inc() < eats ? ` <b class="warn">${T('tooHungry')}</b>` : '') + '<br><b>' + (lack.length ? T('tooDear', { list: lack.join(T('listSep')) })
           : m.k === 'build' ? siteNote(m.type) : T(A.berths(st, st.cur, m.type).length ? 'pickBerth' : 'noBerth')) + '</b>';
       }
       html = `<div class="sheet"><div class="cards">${cards}</div><p>${note}</p></div>`;
@@ -885,7 +886,7 @@
         <button class="btn go" data-do="fire">${T('fire')}</button></div>`;
     }
     const ship = A.isShip(u), X = A.spec(u), mine = u.p === st.cur && isMine(), acting = m.k === 'ship';
-    const facts = [T('hp', { n: u.hp, m: X.hp })], buttons = [];
+    const facts = [T('hp', { n: u.hp, m: A.maxHp(u) })], buttons = [];
     if (ship) {
       facts.push(T('moves', { n: acting ? u.mp : X.move, m: X.move }));
       if (X.shots > 1) facts.push(T(X.weapon ? 'shots' : 'jobs', { n: acting ? u.shots : X.shots, m: X.shots }));
@@ -903,7 +904,7 @@
       if (!u.on) facts.push(`<b class="warn">${T('idleNow')}</b>`);
       if (mine) { note = T('growNote', { n: A.RAMP }); buttons.push(`<button class="btn small" data-do="mode">${T(u.on ? 'turnOff' : 'turnOn')}</button>`); }
     }
-    if (u.fresh) facts.push(`<b class="warn">${T('fresh')}</b>`);
+    if (u.fresh) facts.push(`<b class="warn">${T('fresh')}</b>`, T(u.fresh > 1 ? 'turnsLeft' : 'turnLeft', { n: +u.fresh }));
     if (u.auto !== undefined) { if (!u.fresh) facts.push(u.fit ? `<b class="warn">${T('fit')}</b>` : T(u.fired ? 'empty' : 'loaded')); facts.push(T(u.auto ? 'auto' : 'manual')); }
     if (u.type === 'harbor' && u.gun === undefined) note = T('oldPort');
     else if (u.type === 'harbor' && !u.gun && mine) note = T('unarmed') + (A.nextGun(u) ? ' ' + gunText(1) : '');
@@ -911,7 +912,7 @@
       note = u.fired ? T(u.fit ? 'fitNote' : 'emptyNote') : (A.targets(st, u).length ? T('tapTarget') + (A.lang === 'ja' ? '。' : '. ') : '') + T(u.auto ? 'autoNote' : 'manualNote');
       buttons.push(`<button class="btn small" data-do="mode">${T(u.auto ? 'toManual' : 'toAuto')}</button>`);
     }
-    if (u.fresh && mine) note = T(u.type === 'harbor' ? 'freshPort' : 'freshNote');
+    if (u.fresh && mine) note = T(u.type === 'harbor' ? 'freshPort' : 'freshNote') + (u.fresh > 1 ? (A.lang === 'ja' ? '' : ' ') + T('growing', { m: X.hp }) : '');
     if (mine && !ship && u.type !== 'harbor') {
       if (A.canScrap(st, u)) buttons.push(`<button class="btn small" data-do="scrap">${T('takeDown')}${amounts(A.salvage(u))}</button>`);
       else if (u.type !== 'harvester' && u.type !== 'rig' && !u.fresh && !A.targets(st, u).length) note += ' ' + T('tendNote');
@@ -925,7 +926,7 @@
     return `<div class="sheet unit${buttons.length > 1 ? ' stacked' : ''}"><img src="${thumbOf(u)}" alt=""><div style="flex:1"><h3>${typeName(u)}${u.p !== st.cur ? ` <span style="color:var(--soft);font-size:15px">${name(u.p)}</span>` : ''}</h3>
       <div class="facts">${facts.map((f) => `<span>${f}</span>`).join('')}</div>${ship ? `<div class="facts">${matchups(u.type)}</div>` : ''}<p>${note}</p></div>${buttons.length ? `<div class="btns">${buttons.join('')}</div>` : ''}</div>`;
   }
-  const thumbOf = (u) => A.thumb(A.isShip(u) ? 'ship' : 'struct', u.type, S.st.players[u.p].color, 58, u.gun);
+  const thumbOf = (u) => A.thumb(A.isShip(u) ? 'ship' : 'struct', u.type, S.st.players[u.p].color, 58, u.gun, u.fresh ? A.stage(u).at : -1);
 
   function setMode(m) {
     S.mode = m;
@@ -1169,8 +1170,8 @@
         <p>${T('h_climb2', { n: A.RAMP })}</p>
         <h3>${T('h_turn')}</h3><p>${T('h_turn1')}</p>
         <h3>${T('h_kelp')}</h3><p>${T('h_kelp1')}</p>
-        <h3>${T('h_build')}</h3><p>${T('h_build1')}</p><p>${T('h_build2')}</p><p>${T('h_site')}</p><p>${T('h_guns')}</p>
-        <div class="list">${A.STRUCT_TYPES.map((t) => item('struct', t, [T('hull') + ' ' + A.STRUCTS[t].hp]) + (t === 'harbor' ? [1, 2].map(gunItem).join('') : '')).join('')}</div>
+        <h3>${T('h_build')}</h3><p>${T('h_build1')}</p><p>${T('h_build2')}</p><p>${T('h_site', { h: A.STRUCTS.harbor.turns, f: A.STRUCTS.factory.turns })}</p><p>${T('h_guns')}</p>
+        <div class="list">${A.STRUCT_TYPES.map((t) => item('struct', t, [T('hull') + ' ' + A.STRUCTS[t].hp, T(A.STRUCTS[t].turns ? 'buildTurns' : 'buildTurn', { n: A.STRUCTS[t].turns })]) + (t === 'harbor' ? [1, 2].map(gunItem).join('') : '')).join('')}</div>
         <h3>${T('h_ships')}</h3><p>${T('h_ships1')}</p><p>${T('h_sub', { n: A.SHIPS.sentinel.sonar, m: A.STRUCTS.harbor.sonar })}</p><p>${T('h_ships2', { n: A.STRUCTS.harbor.heals })}</p><p>${T('h_up')}</p>
         <div class="list">${A.SHIP_TYPES.map((t) => { const s = A.SHIPS[t]; return item('ship', t, [s.from && T('madeOf', { x: T(s.from) }), T('hull') + ' ' + s.hp, T('move') + ' ' + s.move, s.weapon ? reach(s) : s.shots && T('jobs', { n: s.shots, m: s.shots }), T('eats', { n: s.eats })]); }).join('')}</div>
         <h3>${T('h_water')}</h3><p>${T('h_water1')}</p><p>${T('h_block')}</p><p>${T('h_range')}</p>

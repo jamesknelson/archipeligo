@@ -117,7 +117,8 @@
       w.put(s.p, seat); w.put(A.STRUCT_TYPES.indexOf(s.type), 3); w.put(s.hp, 6);
       if (s.type === 'locks') w.put(s.v, bitsFor(G.verts.length)); else w.put(s.tile, bitsFor(G.tiles.length));
       if (ruled(format) && A.rulesOf(st)) {
-        w.put(!!s.fresh, 1);
+        // One bit under the older rules, where building took one turn at most.
+        w.put(+(s.fresh || 0), A.rulesOf(st) > 2 ? 2 : 1);
         if (s.type === 'harbor') { w.put(s.gun, 2); if (s.gun) w.put(!!s.fit, 1); }
       }
       if (s.auto !== undefined) { w.put(s.auto, 1); w.put(s.fired, 1); }
@@ -152,7 +153,9 @@
       const s = { id: (id += r.num()), p: r.idx(n), type: A.STRUCT_TYPES[r.idx(A.STRUCT_TYPES.length)], hp: r.put(6) };
       if (s.type === 'locks') s.v = r.idx(G.verts.length); else s.tile = r.idx(G.tiles.length);
       if (rules) {
-        if (r.put(1)) s.fresh = true;
+        const left = r.put(rules > 2 ? 2 : 1);
+        ok(left <= (rules > 2 ? A.STRUCTS[s.type].turns || 1 : 1));
+        if (left) s.fresh = rules > 2 ? left : true;
         if (s.type === 'harbor') { s.gun = r.idx(A.GUNS.length); if (s.gun && r.put(1)) s.fit = true; }
       }
       if (A.spec(s).hit) { s.auto = !!r.put(1); s.fired = !!r.put(1); }

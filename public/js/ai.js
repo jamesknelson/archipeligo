@@ -25,6 +25,7 @@
     // building
     gather: 3.5, kelpLow: 2.09, kelp: 0.833, scrap: 5.6, oil: 0.784, glut: 5.39,
     factory: 13.2, factories: 4.34, conc: 27.2, concs: 9.9, harbor: 53.6, harbors: 3.33,
+    escort: 0.5, exposed: 0.04,
     tower: 1.33, laser: 3.66, locks: 0.581, forward: 0.764, cover: 0.0761, arm: 2, armIdle: 1,
     // ships
     skiff2: 8.56, skiffMore: 0.861, skiffEnd: 11.8, eng: 35, iron: 20, spare: 10, army: 0.998, drive: 0.401, ramp: 0.038, match: 0.39, same: 0.206, siege: 0.347,
@@ -195,6 +196,14 @@
     if (!G.cover.has(tile)) G.cover.set(tile, G.edges.filter((e) => e.nav && A.shotDist(G, { tile }, { e: e.i }) <= A.STRUCTS.tower.range && A.open(G, A.STRUCTS.tower, { tile }, { e: e.i })).length);
     return G.cover.get(tile);
   }
+  /** How likely something that takes several turns to build is to be finished, by who is near enough to object. */
+  function chance(c, type, here) {
+    const turns = A.turnsOf(c.st, type);
+    if (turns < 2) return 1;
+    const near = (list, range) => strength(list.filter((s) => A.shotDist(c.G, s, here) <= range));
+    const foes = near(c.foes.filter(fights), 3 + turns), mates = near(c.fleet, 4);
+    return 1 / (1 + Math.max(0, foes - mates * c.W.escort) * (turns - 1) * c.W.exposed);
+  }
   const yieldAt = (c, type, tile) => A.yieldOf(c.G, { type, tile });
   const count = (list, type) => list.filter((s) => s.type === type).length;
 
@@ -222,7 +231,7 @@
     if (type === 'harbor') {
       if (A.crowded(c.st, c.p, at)) return 0;
       const room = c.G.tiles[at].n.filter((n) => n >= 0 && !A.buildingAt(c.st, n)).reduce((n, t) => n + Math.max(flowWorth(c, yieldAt(c, 'harvester', t)), flowWorth(c, yieldAt(c, 'rig', t))), 0);
-      return c.W.harbor - c.harbors.length * c.W.harbors + Math.min(5, room * 0.5) + Math.min(3, away) - near(4) * 2.5 + (c.threat.length ? 2 : 0) - lost * 0.5;
+      return (c.W.harbor - c.harbors.length * c.W.harbors + Math.min(5, room * 0.5) + Math.min(3, away) - near(4) * 2.5 + (c.threat.length ? 2 : 0) - lost * 0.5) * chance(c, type, here);
     }
     if (type === 'tower' || type === 'laser') {
       const guards = c.myStructs.filter((s) => A.STRUCTS[s.type].hit && A.tileDist(c.G, s.tile, at) <= 2).length;
@@ -405,7 +414,7 @@
       }
       // One Skiff goes home to become an Engineer.
       const w = s.type === 'skiff' && !c.mem.claims.has('refit') ? shipWorth(c, 'engineer') * Math.pow(0.7, afford(c, A.SHIPS.engineer.cost)) : 0;
-      if (w > 0) for (const h of c.harbors) for (const e of c.G.tiles[h.tile].e) aim(e, w - risk(c, s, e) * 2, 'refit');
+      if (w > 0) for (const h of c.harbors) if (!h.fresh) for (const e of c.G.tiles[h.tile].e) aim(e, w - risk(c, s, e) * 2, 'refit');
     } else if (S.heals) {
       for (const f of c.mine) if (fights(f)) {
         const w = 3 + (1 - f.hp / A.maxHp(f)) * VALUE[f.type];
@@ -428,7 +437,7 @@
     }
     // Home for repairs.
     if (s.hp <= S.hp * c.W.home)
-      for (const w of c.harbors) for (const e of c.G.tiles[w.tile].e) aim(e, own * c.W.mend + 3);
+      for (const w of c.harbors) if (!w.fresh) for (const e of c.G.tiles[w.tile].e) aim(e, own * c.W.mend + 3);
 
     if (!goals.length) return null;
     goals.sort((a, b) => b.v - a.v);
@@ -493,7 +502,8 @@
     let n = 0;
     for (const s of st.ships) if (s.p === p) n += power(s);
     for (const s of st.structs) if (s.p === p) {
-      const f = 0.35 + 0.65 * s.hp / A.maxHp(s);
+      // Against the hull it has when it is finished.
+      const f = 0.35 + 0.65 * s.hp / A.spec(s).hp;
       if (s.type === 'harbor') n += (ports.length === 1 ? E.last : E.port) * f + gunValue(s) * E.thing;
       else {
         const y = A.yieldOf(G, s), T = A.STRUCTS[s.type];

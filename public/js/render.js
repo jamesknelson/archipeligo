@@ -206,7 +206,7 @@
   /** Copy across what only changes the look. */
   function trim(s, u) {
     s.off = u.on === false || !!u.fresh; s.lvl = u.on !== undefined ? A.level(u) : 0; s.gun = u.fired !== undefined; s.loaded = u.fired === false; s.up = !!u.up;
-    s.arms = u.gun || 0; s.fresh = !!u.fresh; s.fit = !!u.fit; s.max = A.maxHp(u);
+    s.arms = u.gun || 0; s.left = +(u.fresh || 0); s.stage = u.fresh ? A.stage(u).at : -1; s.fit = !!u.fit; s.max = A.maxHp(u);
     s.at = { e: u.e, v: u.v, tile: u.tile };
   }
   /** Decide which Mantas the person at the screen can see. */
@@ -373,6 +373,16 @@
       }
       sfx('hunger');
       await wait(0.6);
+    } else if (ev.t === 'grown') {
+      // The next part of the work, or the finished building.
+      for (const g of ev.list) {
+        const s = sprites.get(g.id), u = A.find(st, g.id);
+        if (!s || !u) continue;
+        s.hp = u.hp; trim(s, u);
+        addFx('ring', 0.6, { x: s.x, y: s.y, r: 44 });
+      }
+      sfx('build');
+      await wait(0.3);
     } else if (ev.t === 'repair') {
       for (const h of ev.list) {
         const s = sprites.get(h.id);
@@ -500,11 +510,10 @@
       ctx.rotate(-s.ang);
     } else {
       ctx.scale(k, k);
-      if (s.fresh) ctx.globalAlpha = 0.6;
       A.drawStruct(ctx, s.type, st.players[s.p].color, calm ? 0 : t + s.seed, s);
-      ctx.globalAlpha = 1;
-      if (s.fresh || s.fit) A.drawWork(ctx, s.type === 'harbor', !s.fresh);
-      if (!s.fresh) { if (s.lvl) pips(s); if (s.gun) lamp(0, s.loaded ? '#ffd27a' : '#2b3133'); }
+      // A harbor always has land at its foot, whichever sides its channels are on.
+      if (s.left) { ctx.font = font(15); A.drawSign(ctx, 0, s.type === 'harbor' ? 36 : 13, s.left); }
+      else { if (s.lvl) pips(s); if (s.gun) lamp(0, s.loaded ? '#ffd27a' : '#2b3133'); }
     }
     ctx.restore();
   }

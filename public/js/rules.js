@@ -54,14 +54,15 @@
 
   // "hit" is what a tower does to any ship, and "land" what it does to any building. "expert" takes an Engineer.
   // "gap" is how many tiles have to lie between two harbors of the same player.
+  // "turns" is how long it takes to build, where that is more than one.
   A.STRUCTS = {
-    harbor:       { cost: [0, 10, 3, 0, 0], hp: 22, kind: 'harbor', income: [3, 1, 0, 0, 0], sonar: 2, heals: 3, gap: 2 },
+    harbor:       { cost: [0, 10, 3, 0, 0], hp: 22, turns: 3, kind: 'harbor', income: [3, 1, 0, 0, 0], sonar: 2, heals: 3, gap: 2 },
     harvester:    { cost: [0, 3, 0, 0, 0], hp: 6, kind: 'works' },
     rig:          { cost: [0, 5, 0, 0, 0], hp: 8, kind: 'works' },
-    factory:      { cost: [0, 7, 4, 0, 0], hp: 12, kind: 'works', uses: [0, 1, 1, 0, 0], makes: 3 },
-    concentrator: { cost: [0, 5, 4, 4, 0], hp: 12, kind: 'works', expert: true, uses: [0, 0, 1, 1, 0], makes: 4 },
+    factory:      { cost: [0, 7, 4, 0, 0], hp: 12, turns: 2, kind: 'works', uses: [0, 1, 1, 0, 0], makes: 3 },
+    concentrator: { cost: [0, 5, 4, 4, 0], hp: 12, turns: 2, kind: 'works', expert: true, uses: [0, 0, 1, 1, 0], makes: 4 },
     tower:        { cost: [0, 5, 0, 0, 0], hp: 10, kind: 'tower', range: 2, hit: 3, weapon: 'torpedo', wet: true },
-    laser:        { cost: [0, 5, 2, 3, 2], hp: 14, kind: 'tower', expert: true, range: 3, hit: 6, land: 4, weapon: 'laser' },
+    laser:        { cost: [0, 5, 2, 3, 2], hp: 14, turns: 2, kind: 'tower', expert: true, range: 3, hit: 6, land: 4, weapon: 'laser' },
     locks:        { cost: [0, 4, 0, 1, 0], hp: 14, kind: 'tower' },
   };
   A.STRUCT_TYPES = Object.keys(A.STRUCTS);
@@ -80,7 +81,9 @@
   //      until their owner's next turn: under construction, and of no use yet
   //   2  the far side of a water tile is 2 edges away instead of 3, "wet" shots go round
   //      land and never over it, and whoever destroys something gets nothing for it
-  A.RULES = 2;
+  //   3  nothing comes in and nobody eats in the first round, so that everybody
+  //      begins their first turn with the same; big buildings take several turns
+  A.RULES = 3;
   A.rulesOf = (st) => st.rules ?? 0;
 
   // Factories and concentrators get better the longer they run: one more a turn
@@ -106,7 +109,12 @@
   const armed = A.GUNS.map((gun, n) => ({ ...bare, ...gun, cost: bare.cost.map((c, r) => A.GUNS.slice(1, n + 1).reduce((sum, g) => sum + g.cost[r], c)) }));
   /** The table entry for something on the map. A harbor's includes its gun. */
   A.spec = (u) => (A.isShip(u) ? A.SHIPS[u.type] : u.type !== 'harbor' ? A.STRUCTS[u.type] : u.gun === undefined ? before : armed[u.gun]);
-  A.maxHp = (u) => A.spec(u).hp;
+  /** How many turns a building takes. In a game that goes by the older rules, everything takes one. */
+  A.turnsOf = (st, type) => (A.rulesOf(st) > 2 && A.STRUCTS[type].turns) || 1;
+  /** Which part of the work on a building is under way, counted from 0, and how many there are. */
+  A.stage = (u) => { const of = A.STRUCTS[u.type].turns || 1; return { at: u.fresh > 0 && u.fresh !== true ? of - u.fresh : of - 1, of }; };
+  /** The hull something can have now: a building's grows with every turn of work on it. */
+  A.maxHp = (u) => { const { hp } = A.spec(u); if (A.isShip(u) || !u.fresh) return hp; const { at, of } = A.stage(u); return Math.round((hp * (at + 1)) / of); };
   A.find = (st, id) => st.ships.find((s) => s.id === id) || st.structs.find((s) => s.id === id);
 
   A.newGame = function ({ seed, R, players }) {
@@ -138,7 +146,8 @@
     if (T.uses) Object.assign(s, { on: true, run: 0 });
     if (A.rulesOf(st)) {
       if (type === 'harbor') s.gun = 0;
-      if (!ready) s.fresh = true;
+      // The turns of work left. Under the older rules there was only ever one.
+      if (!ready) { s.fresh = A.rulesOf(st) < 3 || A.turnsOf(st, type); s.hp = A.maxHp(s); }
     }
     return s;
   }
@@ -164,9 +173,11 @@
     if (s.type === 'rig') return [0, 0, res[2], 0, 0];
     return A.STRUCTS[s.type].income;
   };
+  /** Whatever is finished by the start of p's next turn, and so brings something in then. */
+  const earning = (st, p) => st.structs.filter((s) => s.p === p && !(s.fresh > 1) && A.yieldOf(A.G(st), s)?.some(Boolean));
   A.income = function (st, p) {
     const G = A.G(st), sum = [0, 0, 0, 0, 0];
-    for (const s of st.structs) if (s.p === p) A.yieldOf(G, s)?.forEach((n, r) => (sum[r] += n));
+    for (const s of earning(st, p)) A.yieldOf(G, s).forEach((n, r) => (sum[r] += n));
     return sum;
   };
   A.appetite = (st, p) => st.ships.reduce((n, s) => n + (s.p === p ? A.SHIPS[s.type].eats : 0), 0);
@@ -542,14 +553,28 @@
   function startTurn(st, ev) {
     const G = A.G(st), p = st.cur, P = st.players[p];
     ev.push({ t: 'turn', p });
-    // Building work is finished.
-    for (const s of st.structs) if (s.p === p) { delete s.fresh; delete s.fit; }
-    const gain = A.income(st, p);
-    gain.forEach((n, i) => (P.res[i] += n));
-    ev.push({ t: 'income', p, gain, from: st.structs.filter((s) => s.p === p && A.yieldOf(G, s)?.some(Boolean)).map((s) => ({ id: s.id, y: A.yieldOf(G, s) })) });
+    // Whoever goes first starts with nothing but their stores, and so does everybody else.
+    const first = st.round === 1 && A.rulesOf(st) > 2;
+    if (!first) {
+      const gain = A.income(st, p);
+      gain.forEach((n, i) => (P.res[i] += n));
+      ev.push({ t: 'income', p, gain, from: earning(st, p).map((s) => ({ id: s.id, y: A.yieldOf(G, s) })) });
+    }
+    // Building work goes on, or is finished. Damage done so far stays.
+    const grown = [];
+    for (const s of st.structs) {
+      if (s.p !== p) continue;
+      delete s.fit;
+      if (!s.fresh) continue;
+      const had = A.maxHp(s);
+      if (s.fresh > 1) s.fresh--; else delete s.fresh;
+      s.hp += A.maxHp(s) - had;
+      grown.push({ id: s.id });
+    }
+    if (grown.length) ev.push({ t: 'grown', list: grown });
 
     // Everybody eats. Each hungry turn in a row bites one hull deeper.
-    const eats = A.appetite(st, p), fed = P.res[0] >= eats;
+    const eats = first ? 0 : A.appetite(st, p), fed = P.res[0] >= eats;
     P.res[0] = Math.max(0, P.res[0] - eats);
     P.hunger = fed ? 0 : P.hunger + 1;
     const mine = st.ships.filter((s) => s.p === p);
@@ -560,10 +585,10 @@
     const healed = [];
     for (const s of st.structs) {
       if (s.p !== p) continue;
-      if (s.fired) s.fired = false;
+      if (s.fired && !s.fresh) s.fired = false;
       if (s.hp < A.maxHp(s)) { s.hp++; healed.push({ id: s.id, n: 1, hp: s.hp }); }
     }
-    const docks = new Set(A.harbors(st, p).flatMap((w) => G.tiles[w.tile].e)), helpers = st.ships.filter((s) => s.p === p && A.SHIPS[s.type].heals);
+    const docks = new Set(A.ports(st, p).flatMap((w) => G.tiles[w.tile].e)), helpers = st.ships.filter((s) => s.p === p && A.SHIPS[s.type].heals);
     for (const s of st.ships) {
       if (s.p !== p) continue;
       const S = A.SHIPS[s.type];
