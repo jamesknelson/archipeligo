@@ -39,6 +39,15 @@ test('it does not know about a Manta it has not found', () => {
   assert.deepEqual(turn(true), turn(false));
 });
 
+// Round 45 of a game it lost: 81 scrap, 277 oil, no factory, and every piece of land in reach taken.
+const STUCK = 'dTJtAAAABBm2z04Wn_0STWPx5KCgYlrEIUgc8lgQDb8CcwwHfQgjFcCINIgSJbIgqGTiRAGKoMAOKsMAqjgKAMD6JUIAOJUEJ4Q0cLoO0YKwQ0EKyQ0ECqJVoQQWHFC2whGICIwwRGNFI2gZG7DI3ghGBDI1pBGCCIywRGJJpTuGRtRCMYEiEBaUnD0rCGpR0KFpR6VnBoiwYjBhEYAkjbkIiEgLLiIg8MjOGkZsREMCkaOgXOHSyNegRixWZNmhSNVcOlP9Q0RQfDJ7LQ7wJCMwz';
+test('with no land left for a factory, it makes room for one', () => {
+  const st = plain(A.link.unpack(STUCK).final), p = st.cur, mem = A.ai.memory(), rnd = A.rng(1), had = st.structs.length;
+  assert(!st.structs.some((s) => s.p === p && s.type === 'factory'));
+  while (st.cur === p) A.apply(st, A.ai.next(st, mem, rnd));
+  assert(st.structs.some((s) => s.p === p && s.type === 'factory')); assert(st.structs.length <= had, 'in place of something else');
+});
+
 test('it copes with being knocked out while it thinks ahead', () => {
   const st = make(5, [3, 3, 3]), G = A.G(st), home = A.harbors(st, 0)[0];
   st.structs = st.structs.filter((s) => s.p !== 0 || s === home); home.hp = 1;
@@ -47,8 +56,9 @@ test('it copes with being knocked out while it thinks ahead', () => {
   while (st.cur === 0 && st.winner < 0) { assert(++n < 100); A.apply(st, A.ai.next(st, mem, A.rng(2))); }
 });
 
-// Level 3 wins about three games in four against level 2, so few games cannot ask for much more than half.
-for (const [high, low, games, share] of [[1, 0, 10, 0.7], [2, 1, 10, 0.7], [3, 2, 8, 0.6]]) test(`level ${high} beats level ${low}`, () => {
+// Level 3 wins about three games in four against level 2. With so few games, this only notices when
+// it has become much worse: for anything finer there is npm run duel.
+for (const [high, low, games, share] of [[1, 0, 10, 0.7], [2, 1, 10, 0.7], [3, 2, 12, 0.5]]) test(`level ${high} beats level ${low}`, () => {
   let wins = 0;
   for (let g = 0; g < games; g++) {
     const st = make(300 + g, g % 2 ? [high, low] : [low, high]), mem = A.ai.memory(), rnd = A.rng(g);

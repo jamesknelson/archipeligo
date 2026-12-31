@@ -230,6 +230,12 @@
     }
   }
 
+  /** What may make way for a factory when there is no land left for one. */
+  const spare = (c, s) => {
+    const y = s.type === 'rig' || s.type === 'harvester' ? A.yieldOf(c.G, s) : null;
+    return !!y && !y[KELP] && y.every((n, r) => !n || c.res[r] > 30);
+  };
+
   /** A price as it feels: what is piling up is easily spent. */
   const paid = (c, cost) => cost.reduce((n, v, r) => n + (v * WORTH[r]) / (1 + Math.max(0, c.res[r] - 12) / c.W.flood), 0.5);
 
@@ -287,9 +293,10 @@
     for (const type of A.STRUCT_TYPES) {
       if (afford(c, A.STRUCTS[type].cost) > 6) continue;
       let best = null;
-      for (const at of A.sites(c.st, c.p, type)) {
+      const sites = A.sites(c.st, c.p, type), full = type === 'factory' && !count(c.works, type) && !sites.some((at) => !A.buildingAt(c.st, at));
+      for (const at of sites) {
         const old = type !== 'locks' && A.buildingAt(c.st, at);
-        if (old && !(old.type === 'tower' && type === 'laser')) continue;
+        if (old && !(old.type === 'tower' && type === 'laser') && !(full && spare(c, old))) continue;
         const w = siteWorth(c, type, at);
         if (!best || w > best.w) best = { at, w };
       }
@@ -372,11 +379,14 @@
     const claims = skiff ? [['harvester', 0.6], ['rig', 0.75], ['factory', 0.6], ['concentrator', 0.9], ['harbor', 0.4], ['laser', 0.4]].filter(([type]) => s.type === 'engineer' || !A.STRUCTS[type].expert)
       .map(([type, k]) => [type, k, afford(c, A.STRUCTS[type].cost)]).filter((x) => x[2] < 9) : [];
     if (skiff) {
+      // With no land left for a factory, something else can make way.
+      const full = !count(c.works, 'factory') && !c.harbors.some((h) => c.G.tiles[h.tile].n.some((n) => n >= 0 && A.fits(c.G, 'factory', n) && !A.buildingAt(c.st, n)));
       for (const t of c.G.tiles) {
-        if (c.mem.claims.has(t.i) || A.buildingAt(c.st, t.i)) continue;
-        const near = c.harbors.some((w) => A.tileDist(c.G, w.tile, t.i) <= 1);
+        const old = A.buildingAt(c.st, t.i), swap = old && full && old.p === c.p && spare(c, old);
+        if (c.mem.claims.has(t.i) || (old && !swap)) continue;
+        const near = !swap && c.harbors.some((w) => A.tileDist(c.G, w.tile, t.i) <= 1);
         let w = 0;
-        for (const [type, k, wait] of claims) if ((!near || A.STRUCTS[type].expert) && A.fits(c.G, type, t.i)) w = Math.max(w, siteWorth(c, type, t.i) * k * Math.pow(0.85, wait));
+        for (const [type, k, wait] of claims) if ((!swap || type === 'factory') && (!near || A.STRUCTS[type].expert) && A.fits(c.G, type, t.i)) w = Math.max(w, siteWorth(c, type, t.i) * k * Math.pow(0.85, wait));
         for (const e of t.e) if (w > 0 && c.G.edges[e].nav) aim(e, w - risk(c, s, e) * 2, t.i);
       }
       // One Skiff goes home to become an Engineer.
