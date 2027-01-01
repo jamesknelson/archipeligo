@@ -18,19 +18,19 @@
   // What it judges by, found by letting versions of it play each other thousands of times.
   const W = {
     // fighting
-    hurt: 0.557, kill: 1.77, team: 0.682, take: 0.604, risk: 0.445, relief: 1.22, least: 0.162, port: 32.7, last: 27.1,
-    pow: 1.25, mass: 4.61, support: 1.21, towers: 0.528,
+    hurt: 1.1, kill: 1.92, team: 0.276, take: 0.882, risk: 0.189, relief: 0.783, least: 0.144, port: 32.7, last: 27.1,
+    pow: 2.46, mass: 16.9, support: 2.81, towers: 0.422,
     // sailing
-    hurry: 1.07, sailRisk: 0.496, main: 9.85, guard: 1.1, home: 0.489, mend: 1.14,
+    hurry: 1.34, sailRisk: 0.429, main: 11.1, guard: 1.26, home: 0.279, mend: 1.32,
     // building
-    gather: 3.5, kelpLow: 2.09, kelp: 0.833, scrap: 5.6, oil: 0.784, glut: 5.39,
-    factory: 13.2, factories: 4.34, conc: 27.2, concs: 9.9, harbor: 53.6, harbors: 3.33,
-    escort: 0.5, exposed: 0.04,
-    tower: 1.33, laser: 3.66, locks: 0.581, forward: 0.764, cover: 0.0761, arm: 2, armIdle: 1,
+    gather: 3.38, kelpLow: 1.19, kelp: 1.11, scrap: 7.99, oil: 0.685, glut: 3.93,
+    factory: 13.2, factories: 3.24, conc: 24, concs: 14.7, harbor: 60, harbors: 2.67,
+    escort: 0.571, exposed: 0.0391,
+    tower: 1.54, laser: 6.27, locks: 0.529, forward: 0.582, cover: 0.07, arm: 2.16, armIdle: 0.626,
     // ships
-    skiff2: 8.56, skiffMore: 0.861, skiffEnd: 11.8, eng: 35, iron: 20, spare: 10, army: 0.998, drive: 0.401, ramp: 0.038, match: 0.39, same: 0.206, siege: 0.347,
+    skiff2: 17.2, skiffMore: 0.927, skiffEnd: 17.7, eng: 11.1, iron: 28.8, spare: 14.2, army: 0.975, drive: 0.449, ramp: 0.0658, match: 0.248, same: 0.202, siege: 0.661,
     // keeping house
-    famine: 1, turns: 4.67, food: 1.63, plenty: 5.17, larder: 19.9, flood: 16.4, wait: 0.824, dear: 0.588,
+    famine: 1.16, turns: 2.28, food: 1.43, plenty: 5.06, larder: 11.9, flood: 27.6, wait: 0.826, dear: 0.647,
   };
 
   // How well each level plays. Nobody gets anything for free: the weaker ones are
@@ -41,7 +41,7 @@
   //   jobs   knows that a Skiff has better things to do than shoot
   //   plans  thinks ahead: see below
   const LEVELS = [
-    { noise: 0.9, bold: 0.6, idle: 0.3, buys: 1.05, care: 0.2 },
+    { noise: 0.9, bold: 0.6, idle: 0.3, buys: 1.5, care: 0.2 },
     { noise: 0.5, bold: 0.75, idle: 0.15, buys: 1.55, care: 0.6, jobs: true },
     { noise: 0.2, bold: 0.85, idle: 0.04, buys: 3.2, care: 0.9, jobs: true },
     { noise: 0.05, bold: 0.9, idle: 0, buys: 99, care: 1, jobs: true, plans: true },
@@ -88,7 +88,8 @@
   function zone(c, f) {
     const F = A.SHIPS[f.type], G = c.G, deep = new Uint8Array(G.verts.length).fill(99), queue = [];
     const start = (v) => { if (deep[v]) { deep[v] = 0; queue.push(v); } };
-    for (const [e, r] of A.reach(c.st, f, F.move)) if (r.stop || e === f.e) { start(G.edges[e].a); start(G.edges[e].b); }
+    const sea = A.waters(c.st, f, F.move);
+    for (const e of sea.list) if (sea.stop[e] || e === f.e) { start(G.edges[e].a); start(G.edges[e].b); }
     for (let h = 0; h < queue.length; h++) {
       const v = queue[h], d = deep[v] + 1;
       if (d < F.range) for (const n of G.verts[v].n) if (deep[n] > d) { deep[n] = d; queue.push(n); }
@@ -144,7 +145,7 @@
       const near = [...c.foes, ...c.foeStructs].filter((t) => (!busy || A.damage(c.G, s, t) >= t.hp) && A.shotDist(c.G, s, t) <= (ship ? s.mp : 0) + (S.far || S.range));
       if (!near.length) continue;
       const spots = [s.e];
-      if (ship && s.mp > 0) for (const [e, r] of A.reach(c.st, s)) if (r.stop) spots.push(e);
+      if (ship && s.mp > 0) { const sea = A.waters(c.st, s); for (const e of sea.list) if (sea.stop[e]) spots.push(e); }
       const safest = ship ? Math.min(...spots.map((e) => risk(c, s, e))) : 0;
       const best = new Map();
       for (const e of spots) for (const t of near) {
@@ -395,8 +396,14 @@
   }
 
   function destination(c, s) {
-    const S = A.SHIPS[s.type], far = A.reach(c.st, s, 80), goals = [], own = VALUE[s.type], skiff = !!S.builds;
-    const aim = (e, v, key, slow = 1) => { const r = far.get(e); if (r && (r.stop || e === s.e)) goals.push({ e, v: v - (r.d / S.move) * slow, key }); };
+    const S = A.SHIPS[s.type], far = A.waters(c.st, s, 80), own = VALUE[s.type], skiff = !!S.builds;
+    // Only the best TOP goals matter, so forget the rest every now and then.
+    const TOP = 40;
+    let goals = [], least = -Infinity;
+    const aim = (e, v, key, slow = 1) => {
+      if (!(far.stop[e] || e === s.e) || (v -= (far.d[e] / S.move) * slow) <= least) return;
+      if (goals.push({ e, v, key }) > TOP * 6) { goals = goals.sort((a, b) => b.v - a.v).slice(0, TOP); least = goals[TOP - 1].v; }
+    };
 
     // New ground. Only Skiffs and Engineers can claim it.
     const claims = skiff ? [['harvester', 0.6], ['rig', 0.75], ['factory', 0.6], ['concentrator', 0.9], ['harbor', 0.4], ['laser', 0.4]].filter(([type]) => s.type === 'engineer' || !A.STRUCTS[type].expert)
@@ -418,7 +425,7 @@
     } else if (S.heals) {
       for (const f of c.mine) if (fights(f)) {
         const w = 3 + (1 - f.hp / A.maxHp(f)) * VALUE[f.type];
-        for (const [e] of far) if (A.shotDist(c.G, { e }, f) <= S.reach) aim(e, w - risk(c, s, e) * 0.6);
+        for (const e of far.list) if (A.shotDist(c.G, { e }, f) <= S.reach) aim(e, w - risk(c, s, e) * 0.6);
       }
     } else {
       const goal = prey(c);
@@ -429,9 +436,11 @@
         if (c.threat.includes(t)) w = w * c.W.guard + 3;
         const main = goal && t.id === goal.id, range = S.far && A.spotted(c.st, s, t) ? S.far : S.range;
         if (main) w += c.W.main * c.L.bold;
-        for (const [e] of far) {
+        const slow = main ? 0.55 : 1;
+        for (const e of far.list) {
+          if (w - (far.d[e] / S.move) * slow <= least) break;
           const d = A.shotDist(c.G, { e }, t);
-          if (d >= S.min && d <= range && A.open(c.G, S, { e }, t)) aim(e, w, undefined, main ? 0.55 : 1);
+          if (d >= S.min && d <= range && A.open(c.G, S, { e }, t)) aim(e, w, undefined, slow);
         }
       }
     }
@@ -441,17 +450,18 @@
 
     if (!goals.length) return null;
     goals.sort((a, b) => b.v - a.v);
-    const best = goals.slice(0, 40)
+    const best = goals.slice(0, TOP)
       .map((g) => ({ ...g, v: g.v + c.rnd() * c.L.noise * 2 }))
       .reduce((a, b) => (b.v > a.v ? b : a));
     if (best.key !== undefined) c.mem.claims.add(best.key);
     // As far along the way as it is wise to go this turn.
-    const back = A.reach(c.st, { ...s, e: best.e }, 80);
+    const back = A.waters(c.st, { ...s, e: best.e }, 80);
     let stop = null;
-    for (const [e, r] of far) {
-      if (r.d > s.mp || !(r.stop || e === s.e)) continue;
-      const b = back.get(e), left = b ? b.d : 99;
-      const v = -left * c.W.hurry - risk(c, s, e) * c.W.sailRisk - r.d * 0.01;
+    for (const e of far.list) {
+      if (far.d[e] > s.mp) break;
+      if (!(far.stop[e] || e === s.e)) continue;
+      const left = back.d[e] < 255 ? back.d[e] : 99;
+      const v = -left * c.W.hurry - risk(c, s, e) * c.W.sailRisk - far.d[e] * 0.01;
       if (!stop || v > stop.v) stop = { e, v };
     }
     return stop && stop.e;
@@ -474,6 +484,9 @@
     { army: 2.2, factory: 0.6, conc: 0.6, harbor: 0.6, gather: 0.6 },
     { army: 0.4, factory: 1.5, conc: 1.5, harbor: 1.4, gather: 1.3 },
   ];
+  // How many rounds each of them is played on for. One is not enough to see what a harbor
+  // under fire comes to, or what more land early on is good for.
+  const AHEAD = 3;
   const styled = (...all) => { const w = { ...W }; for (const S of all) for (const n in S) w[n] *= S[n]; return w; };
   const fresh = () => ({ key: '', done: new Set(), claims: new Set(), steps: 0, phase: 0, then: null, bought: 0, limit: 0, prey: undefined, subs: false, plan: null, blunt: false, enough: false });
 
@@ -532,39 +545,40 @@
   const copy = (st) => ({ ...st, players: st.players.map((p) => ({ ...p, res: p.res.slice() })), ships: st.ships.map((s) => ({ ...s })), structs: st.structs.map((s) => ({ ...s })) });
   const spotted = (st, p) => st.ships.filter((s) => s.p !== p && A.sees(st, p, s)).map((s) => s.id);
 
-  /** Try one style of turn, let the others answer, and see who is better off. */
-  function consider(st, mem, rnd, w) {
-    const me = st.cur, sim = copy(st), acts = [];
+  /** Try one style of turn on a copy of the game. */
+  function begin(st, mem, S) {
+    const me = st.cur, sim = copy(st);
     // Nobody can plan for a Manta they have not found.
     sim.ships = sim.ships.filter((s) => A.sees(st, me, s));
     // Expect everybody to play well.
     sim.players.forEach((q) => { q.level = LEVELS.length - 1; });
-    const own = { ...fresh(), subs: mem.subs };
-    while (sim.cur === me && sim.winner < 0) { const a = step(sim, own, rnd, w); acts.push(a); A.apply(sim, a); }
-    // Everybody else gets one turn to answer, unless that turn finishes us.
-    while (sim.cur !== me && sim.winner < 0 && sim.players[me].alive) {
-      const q = sim.cur, theirs = fresh();
-      while (sim.cur === q && sim.winner < 0) A.apply(sim, step(sim, theirs, rnd, W));
-    }
-    return { v: verdict(sim, me), acts };
+    return { sim, me, S, w: styled(...S), acts: null, left: AHEAD, own: { ...fresh(), subs: mem.subs } };
+  }
+  /** Play the next player's turn in it. True once it has gone on for long enough to see who is better off. */
+  function advance(t, rnd) {
+    const { sim, me } = t, p = sim.cur, first = !t.acts, own = first ? t.own : fresh();
+    if (first) t.acts = [];
+    while (sim.cur === p && sim.winner < 0) { const a = step(sim, own, rnd, first ? t.w : W); if (first) t.acts.push(a); A.apply(sim, a); }
+    // Everybody else gets to answer, and so on for a few rounds, unless that finishes us.
+    if (sim.winner < 0 && sim.players[me].alive && !(sim.cur === me && !--t.left)) return false;
+    t.v = verdict(sim, me);
+    return true;
   }
 
   const ai = A.ai = {
     W, E, LEVELS,
     memory: fresh,
-    /** Think about the turn a little longer. True while there is more to consider.
+    /** Think about the turn a little longer, by one player's turn. True while there is more to consider.
      *  Setting memory.enough makes it settle for the best plan so far. */
     ponder(st, mem, rnd = Math.random) {
       const key = st.round + ':' + st.cur;
       if (mem.key !== key) Object.assign(mem, fresh(), { key, subs: mem.subs });
       if (mem.blunt || !LEVELS[st.players[st.cur].level]?.plans) return false;
-      const P = (mem.plan ||= { next: 0, best: null });
-      if (mem.enough && P.best) return false;
-      const k = P.next++, n = FIGHT.length;
-      if (k >= n + SPEND.length) return false;
-      const S = k < n ? [FIGHT[k]] : [P.best.S[0], SPEND[k - n]], t = consider(st, mem, rnd, styled(...S));
-      if (!P.best || t.v > P.best.v) P.best = { ...t, S };
-      return P.next < n + SPEND.length;
+      const P = (mem.plan ||= { next: 0, best: null, now: null }), n = FIGHT.length;
+      if ((mem.enough && P.best) || (!P.now && P.next >= n + SPEND.length)) return false;
+      if (!P.now) { const k = P.next++; P.now = begin(st, mem, k < n ? [FIGHT[k]] : [P.best.S[0], SPEND[k - n]]); }
+      if (advance(P.now, rnd)) { if (!P.best || P.now.v > P.best.v) P.best = P.now; P.now = null; }
+      return !!P.now || P.next < n + SPEND.length;
     },
     next(st, mem, rnd = Math.random) {
       while (ai.ponder(st, mem, rnd));

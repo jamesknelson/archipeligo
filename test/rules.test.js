@@ -142,6 +142,25 @@ test('one ship per edge; enemies block all but Mantas; locks block all but their
   assert.equal(A.aimAt(st, gun, gate), 'ok'); assert.equal(A.preview(st, gun, gate).take, 0, 'locks have nothing to fire back with');
 });
 
+test('the computer sails the same waters as everybody else', () => {
+  const st = make(21, 2, 5), rnd = A.rng(3), mem = A.ai.memory(); let ships = 0;
+  while (st.round < 26 && st.winner < 0) {
+    if (st.round % 5 === 0 && st.cur === 0) for (const s of st.ships) for (const type of [s.type, 'manta']) for (const limit of [A.SHIPS[s.type].move, 80]) {
+      const u = { ...s, type }, sea = A.waters(st, u, limit), way = A.reach(st, u, limit); ships++;
+      assert.deepEqual(sea.list, [...way.keys()]);
+      for (const [e, r] of way) if (e !== s.e) { assert.equal(sea.d[e], r.d); assert.equal(!!sea.stop[e], r.stop); }
+    }
+    A.apply(st, A.ai.next(st, mem, rnd));
+  }
+  assert(ships > 50);
+});
+
+test('distances are kept apart for the two ways of measuring', () => {
+  const now = make(9), then = { ...make(9), rules: 1 }, G = A.G(now), t = G.tiles.find((t) => !t.land && t.e.length === 6 && t.e.every((e) => G.edges[e].nav));
+  const across = (st) => Math.max(...t.e.map((e) => A.shotDist(A.G(st), { e: t.e[0] }, { e })));
+  for (let k = 0; k < 2; k++) { assert.equal(across(now), 2); assert.equal(across(then), 3); }
+});
+
 test('Mantas stay hidden until they fire or sonar finds them', () => {
   const st = make(), G = A.G(st), [a] = st.ships, home = harbor(st, 1);
   st.ships = [a]; a.type = 'manta'; a.hp = 6;

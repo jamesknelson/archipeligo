@@ -100,7 +100,7 @@
     if (st.seed !== of.seed || st.R !== of.R || n !== of.n || maps !== of.maps || old !== of.old) {
       map = A.board(st.seed, st.R, n, maps); of = { seed: st.seed, R: st.R, n, maps, old };
       // Whatever is worked out from distances is kept on the map, so each way of measuring has its own.
-      if (old) map = map.before ||= { ...map, old, sight: new Map(), cover: null };
+      if (old) map = map.before ||= { ...map, old, sight: new Map(), far: null, cover: null };
     }
     return map;
   };
@@ -238,6 +238,30 @@
     return seen;
   };
 
+  /** The same water as A.reach, without the way there: for the computer, which asks all the time.
+   *  "list" has the edges, nearest first, "d" how far each one is, and "stop" whether there is room to stop. */
+  A.waters = function (st, ship, limit = ship.mp) {
+    const G = A.G(st), n = G.edges.length, low = under(ship), there = new Uint8Array(n), shut = new Uint8Array(G.verts.length);
+    const d = new Uint8Array(n).fill(255), stop = new Uint8Array(n), list = [ship.e];
+    for (const s of st.ships) if (under(s) === low) there[s.e] = s.p === ship.p || low ? 1 : 2;
+    for (const s of st.structs) if (s.type === 'locks' && s.p !== ship.p && !s.fresh) shut[s.v] = 1;
+    d[ship.e] = 0;
+    for (let h = 0; h < list.length; h++) {
+      const e = G.edges[list[h]], far = d[e.i] + 1;
+      if (far > limit) break;
+      for (let k = 0; k < 2; k++) {
+        const v = k ? e.b : e.a;
+        if (shut[v]) continue;
+        for (const f of G.verts[v].e) {
+          if (d[f] !== 255 || !G.edges[f].nav || there[f] === 2) continue;
+          d[f] = far; stop[f] = there[f] ? 0 : 1;
+          list.push(f);
+        }
+      }
+    }
+    return { list, d, stop };
+  };
+
   /* ---------- gunnery ---------- */
 
   const corners = (G, u) => (u.e !== undefined ? G.ends[u.e] : u.v !== undefined ? [u.v] : G.tiles[u.tile].v);
@@ -248,15 +272,19 @@
   const sides = (G, u) => (u.e !== undefined ? [u.e] : u.v !== undefined ? G.verts[u.v].e : G.tiles[u.tile].e);
 
   /** Distance in edges between two things. Touching = 1, and straight across a water tile = 2.
-   *  wet: only through water. */
+   *  wet: only through water. It never changes, and is asked for all the time, so every answer is kept. */
   A.shotDist = function (G, from, to, wet) {
+    const n = G.edges.length + G.verts.length + G.tiles.length, known = (G.far ||= [new Uint8Array(n * n), new Uint8Array(n * n)])[wet ? 1 : 0];
+    return (known[spotId(G, from) * n + spotId(G, to)] ||= measure(G, from, to, wet));
+  };
+  function measure(G, from, to, wet) {
     const dist = wet ? G.wdist : G.vdist;
-    let d = 255;
+    let d = 254;
     for (const a of corners(G, from)) for (const b of corners(G, to)) d = Math.min(d, dist(a, b));
     // Along the edges it would be 3.
     if (d === 2 && !G.old) { const far = sides(G, to); if (sides(G, from).some((e) => G.across[e].some((f) => far.includes(f)))) return 2; }
     return d + 1;
-  };
+  }
 
   /** Is the straight line clear? Mountains stop direct fire, and any land stops
    *  a torpedo. The tiles the two ends stand on do not count. */

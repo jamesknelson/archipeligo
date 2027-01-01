@@ -363,10 +363,12 @@
       const pause = new Promise((ok) => setTimeout(ok, opts.fast ? 40 : 260));
       // It thinks in small pieces, so that the picture keeps moving, and not for too long on a slow phone.
       const t0 = performance.now();
-      while (A.ai.ponder(S.st, S.ai)) {
+      for (let t = t0; A.ai.ponder(S.st, S.ai);) {
+        if (performance.now() - t < 12) continue;
         await new Promise((ok) => setTimeout(ok, 0));
         if (tok !== S.token) return;
-        if (performance.now() - t0 > 2000) S.ai.enough = true;
+        t = performance.now();
+        if (t - t0 > 2000) S.ai.enough = true;
       }
       await pause;
       if (tok !== S.token) return;
